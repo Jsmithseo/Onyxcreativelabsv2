@@ -20,6 +20,7 @@ export default async function calls(req, res) {
       actorEmail:'',
       viewerEmail:principal.role === 'contractor' ? principal.email : '',
       contractorsOnly:principal.role === 'admin' && req.query.contractorsOnly === 'true',
+      adminsOnly:principal.role === 'admin' && req.query.adminsOnly === 'true',
       offset:Math.max(0, parseInt(req.query.offset, 10) || 0),
       limit:Math.max(1, Math.min(100, parseInt(req.query.limit, 10) || 50)),
     });

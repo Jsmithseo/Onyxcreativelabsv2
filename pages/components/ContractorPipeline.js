@@ -9,7 +9,7 @@ import PipelineComponent from './PipelineComponent';
 import { createBackgroundPoller } from '../../public/dialer/backgroundPolling.mjs';
 
 const workableStages = ['New', 'Contacted', 'Qualified', 'Do Not Call'];
-const dispositions = ['Connected — qualified', 'Connected — follow up', 'Left voicemail', 'No answer', 'Not interested'];
+const dispositions = ['Connected — qualified', 'Connected — follow up', 'Left voicemail', 'No answer', 'Not interested', 'Do Not Call'];
 const appointmentTypes = ['Discovery call', 'Product demo', 'Technical review', 'Follow-up meeting'];
 const calendlyDiscoveryUrl = 'https://calendly.com/softwaresmitty/discovery';
 const emptyDashboard = { stats: { calls_today: 0, talk_seconds: 0, appointments_today: 0, deals_closed: 0, connect_rate: 0, follow_ups_due: 0 }, calls: [], followUps: [] };
@@ -268,18 +268,25 @@ export default function ContractorPipeline({ signedInEmail, onSignOut }) {
     }
   }
 
-  async function loadCallHistory(campaignId = activeCampaign, page = historyPage) {
+  async function loadCallHistory(campaignId = activeCampaign, page = historyPage, { quiet = false } = {}) {
     if (!campaignId) return;
     const request = ++historyRequestRef.current;
-    setHistoryLoading(true);
-    setHistoryError('');
+    if (!quiet) {
+      setHistoryLoading(true);
+      setHistoryError('');
+    }
     try {
       const response = await bdrFetch(`/api/operations/calls?campaign=${encodeURIComponent(campaignId)}&offset=${page * queuePageSize}&limit=${queuePageSize}`, { cache:'no-store' });
       const payload = await responseJson(response, 'Call history could not be loaded.');
       if (!response.ok) throw new Error(payload.error || 'Call history could not be loaded.');
-      if (request === historyRequestRef.current) setCallHistory(payload);
+      if (request === historyRequestRef.current) {
+        setCallHistory(payload);
+        setHistoryError('');
+      }
+      return true;
     } catch (historyError) {
       if (request === historyRequestRef.current) setHistoryError(historyError.message || 'Call history could not be loaded.');
+      return false;
     } finally {
       if (request === historyRequestRef.current) setHistoryLoading(false);
     }
@@ -325,8 +332,7 @@ export default function ContractorPipeline({ signedInEmail, onSignOut }) {
   useEffect(() => {
     if (!activeCampaign || (activeView !== 'operations' && !(activeView === 'leads' && queueScope === 'history'))) return undefined;
     loadCallHistory(activeCampaign, historyPage);
-    const interval = window.setInterval(() => loadCallHistory(activeCampaign, historyPage), 15000);
-    return () => window.clearInterval(interval);
+    return createBackgroundPoller(() => loadCallHistory(activeCampaign, historyPage, { quiet:true }), { intervalMs:15000, retryMs:30000 });
   }, [activeView, queueScope, activeCampaign, historyPage]);
 
   useEffect(() => {
@@ -615,7 +621,7 @@ export default function ContractorPipeline({ signedInEmail, onSignOut }) {
       return;
     }
     if (activity.activityType === 'appointment' && !activity.scheduledFor) { setSaveError('Choose the booked appointment date and time.'); return; }
-    const scheduledDate = activity.scheduledFor ? new Date(activity.scheduledFor) : null;
+    const scheduledDate = activity.scheduledFor && !doNotCall ? new Date(activity.scheduledFor) : null;
     if (scheduledDate && Number.isNaN(scheduledDate.valueOf())) { setSaveError('Enter a valid date and time.'); return; }
     if (activity.activityType === 'call' && scheduledDate && scheduledDate.valueOf() <= Date.now()) { setSaveError('Choose a future callback time or clear it.'); return; }
     const scheduledFor = scheduledDate ? scheduledDate.toISOString() : null;
@@ -700,7 +706,8 @@ export default function ContractorPipeline({ signedInEmail, onSignOut }) {
   const currentLead = detail?.lead || selectedLead;
   const bookedLead = hasCalendlyAppointment(currentLead);
   const activeCall = Boolean(liveCall && liveCall.leadId === selectedLead?.id);
-  const canContact = Boolean(phoneLink(currentLead?.phone) && currentLead.stage !== 'Do Not Call');
+  const doNotCall = currentLead?.stage === 'Do Not Call' || activity.disposition === 'Do Not Call' || activity.nextStage === 'Do Not Call';
+  const canContact = Boolean(phoneLink(currentLead?.phone) && !doNotCall);
   const callPhase = { connecting: 'Connecting…', ringing: 'Ringing…', reconnecting: 'Reconnecting…',
     connected: 'Live call', manual: 'Call timer' };
   const manualCalling = communications && !communications.unavailable && !communications.voice;
@@ -822,8 +829,8 @@ export default function ContractorPipeline({ signedInEmail, onSignOut }) {
           <h3>{showScheduler ? 'Record booked appointment' : 'Log call'}</h3>
           {!showScheduler && <p className="call-log-help">Manually log this call. Your BDR identity and the time are saved automatically.</p>}
           {showScheduler && <><p className="calendar-helper">Book the time in Calendly, then record the appointment here.</p><button className="secondary calendar-reopen" type="button" onClick={() => setCalendarOpen(true)}>Open Calendly calendar</button><label>Meeting type<select value={activity.appointmentType} onChange={(event) => setActivity({ ...activity, appointmentType: event.target.value })}>{appointmentTypes.map((item) => <option key={item}>{item}</option>)}</select></label><label>Appointment date and time<input type="datetime-local" value={activity.scheduledFor} onChange={(event) => setActivity({ ...activity, scheduledFor: event.target.value })} required /></label></>}
-          {!showScheduler && <div className="queue-form-row"><label>Outcome (optional)<select value={activity.disposition} onChange={(event) => setActivity({ ...activity, disposition:event.target.value })}><option value="">Choose outcome</option>{dispositions.map((item) => <option key={item}>{item}</option>)}</select></label><label>Callback time (optional)<input type="datetime-local" value={activity.scheduledFor} onChange={(event) => setActivity({ ...activity, scheduledFor:event.target.value })} /></label></div>}
-          <label className="call-note-input">{showScheduler ? 'Appointment notes (optional)' : 'Call notes (optional)'}<textarea value={activity.note} onChange={(event) => setActivity({ ...activity, note:event.target.value })} placeholder="Record the outcome or next steps." rows="3" /></label>
+          {!showScheduler && <div className="queue-form-row"><label>Outcome (optional)<select value={activity.disposition} onChange={(event) => setActivity({ ...activity, disposition:event.target.value })}><option value="">Choose outcome</option>{dispositions.map((item) => <option key={item}>{item}</option>)}</select></label><label>Callback time (optional)<input type="datetime-local" disabled={doNotCall} value={doNotCall ? '' : activity.scheduledFor} onChange={(event) => setActivity({ ...activity, scheduledFor:event.target.value })} /></label></div>}
+          <label className="call-note-input">{showScheduler ? 'Appointment notes (optional)' : 'Call notes (optional)'}<textarea value={activity.note} onChange={(event) => setActivity({ ...activity, note:event.target.value })} rows="3" /></label>
           {saveError && <p className="call-save-error" role="alert">{saveError}</p>}
           <div className="queue-save-row"><button className="primary" type="submit" disabled={saving || activeCall}>{saving ? 'Saving…' : showScheduler ? 'Record booked appointment' : activeView === 'leads' && queueScope === 'active' ? 'Log call & next lead' : 'Log call'}</button></div>
           {!showScheduler && <p className="call-log-footnote">Saved calls move to Call history. Scheduled callbacks return to the queue when due.</p>}

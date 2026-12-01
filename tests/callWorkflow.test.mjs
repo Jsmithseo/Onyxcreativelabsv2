@@ -91,6 +91,24 @@ test('manual calls persist, leave the queue, and feed BDR history and the Admin 
     assert.equal((await store.listQueueResumePositions(['test'], 'sierra@example.com'))[0].lead_id, 'a');
     assert.equal((await store.listQueueResumePositions(['test'], 'jeremy@example.com'))[0].lead_id, 'b');
     assert.deepEqual(await store.listQueueResumePositions(['other'], 'sierra@example.com'), []);
+
+    const adminCall = await store.recordLeadActivity({ leadId:'b', actorEmail:'admin@example.com', actorRole:'admin', activityType:'call', durationSeconds:42 });
+    assert.equal(adminCall.activity.note, '');
+    await store.recordLeadActivity({ leadId:'b', actorEmail:'admin@example.com', actorRole:'admin', activityType:'stage_change', nextStage:'Contacted', disposition:'Connected — follow up', note:'Asked for the pricing sheet', callActivityId:adminCall.activity.id });
+    const adminHistory = await store.listCallHistory({ campaignIds:['test'], adminsOnly:true });
+    assert.equal(adminHistory.total, 1);
+    assert.equal(adminHistory.calls[0].id, adminCall.activity.id);
+    assert.equal(adminHistory.calls[0].note, 'Asked for the pricing sheet');
+    assert.equal(adminHistory.calls[0].disposition, 'Connected — follow up');
+    assert.equal(adminHistory.calls[0].duration_seconds, 42);
+
+    const blocked = await store.recordLeadActivity({ leadId:'b', actorEmail:'jeremy@example.com', actorRole:'contractor', activityType:'call', disposition:'Do Not Call', scheduledFor:due, nextStage:'Contacted' });
+    assert.equal(blocked.lead.stage, 'Do Not Call');
+    assert.equal(blocked.lead.next_follow_up_at, null);
+    assert.equal(blocked.activity.disposition, 'Do Not Call');
+    assert.equal(belongsInCallQueue(blocked.lead), false);
+    const staleCall = await store.recordLeadActivity({ leadId:'b', actorEmail:'sierra@example.com', actorRole:'contractor', activityType:'call', nextStage:'Contacted' });
+    assert.equal(staleCall.lead.stage, 'Do Not Call');
   } finally {
     store.setOperationsDatabaseForTests(null);
     await db.close();

@@ -64,6 +64,9 @@ test('call history shares all callers within assigned campaigns; report is Admin
   assert.equal(history.seen[0].viewerEmail, contractor.email, 'booking privacy uses the authenticated viewer');
   assert.deepEqual(Array.from(history.seen[0].campaignIds), ['assigned']);
   assert.equal((await handlerTest('../pages/api/operations/calls.js', contractor, { campaign:'other' })).res.code, 403);
+  const adminOnly = { adminsOnly:'true' };
+  assert.equal((await handlerTest('../pages/api/operations/calls.js', contractor, adminOnly)).seen[0].adminsOnly, false);
+  assert.equal((await handlerTest('../pages/api/operations/calls.js', { role:'admin' }, adminOnly)).seen[0].adminsOnly, true);
   assert.equal((await handlerTest('../pages/api/operations/calls.js', null)).res.code, 401);
   assert.equal((await handlerTest('../pages/api/admin/call-report.js', contractor)).res.code, 403);
   assert.equal((await handlerTest('../pages/api/admin/call-report.js', { role:'admin' }, { from:'2026-02-30' })).res.code, 400);

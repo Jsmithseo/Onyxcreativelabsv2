@@ -343,15 +343,67 @@ async function loadContractors() {
   }
 }
 
+const adminCallPageSize = 20;
+let adminCallHistory = null;
+let adminCallPage = 0;
+let adminHistoryRequest = 0;
+let leadHistoryRequest = 0;
+
+function sharedCallEntry(call) {
+  return {
+    sharedActivityId: call.id,
+    leadId: leads.find((lead) => lead.sharedLeadId === call.lead_id)?.id,
+    name: call.lead_name, campaign: call.campaign_name, phone: call.phone,
+    at: call.created_at, actorEmail: call.actor_email, actorRole: call.actor_role,
+    disposition: call.disposition, duration: call.duration_seconds, note: call.note,
+    stage: call.stage,
+  };
+}
+
 function renderCallHistory() {
   const rows = document.getElementById("callHistoryRows");
-  document.getElementById("callHistoryCount").textContent = `${callLog.length} call${callLog.length === 1 ? "" : "s"}`;
-  rows.innerHTML = callLog.length ? callLog.map((entry, index) => ({ entry, index })).reverse().map(({ entry, index }) => `<div class="history-row call-history-item" data-call-index="${index}" role="button" tabindex="0" aria-label="View call details for ${escapeHtml(entry.name)}"><span>${escapeHtml(entry.name)}</span><span>${escapeHtml(entry.campaign)}</span><span>${escapeHtml(formatPhone(entry.phone))}</span><span>${new Date(entry.at).toLocaleString([], {month:"short", day:"numeric", hour:"numeric", minute:"2-digit"})}</span></div>`).join("") : '<div class="history-empty">No calls recorded yet.</div>';
+  const start = adminCallPage * adminCallPageSize;
+  const local = [...callLog].reverse();
+  const total = adminCallHistory?.total || local.length;
+  const entries = adminCallHistory?.total ? adminCallHistory.calls.map(sharedCallEntry)
+    : local.slice(start, start + adminCallPageSize);
+  if (adminCallHistory?.total && adminCallPage === 0) {
+    entries.unshift(...local.filter((entry) => entry.syncState && !entry.sharedActivityId));
+  }
+  document.getElementById("callHistoryCount").textContent = `${total} call${total === 1 ? "" : "s"}`;
+  document.getElementById("adminCallHistoryPage").textContent = total ? `${start + 1}–${Math.min(start + adminCallPageSize, total)} of ${total}` : "";
+  document.getElementById("adminCallsPrevious").disabled = adminCallPage === 0;
+  document.getElementById("adminCallsNext").disabled = start + adminCallPageSize >= total;
+  rows.innerHTML = entries.length ? entries.map((entry, index) => `<div class="history-row call-history-item" data-call-index="${index}" role="button" tabindex="0" aria-label="View call details for ${escapeHtml(entry.name)}"><span>${escapeHtml(entry.name)}${entry.syncState ? '<br><small>Saved in this browser</small>' : ''}</span><span>${escapeHtml(entry.campaign)}</span><span>${escapeHtml(formatPhone(entry.phone))}</span><span>${escapeHtml(activityDate(entry.at))}</span></div>`).join("") : '<div class="history-empty">No calls recorded yet.</div>';
   rows.querySelectorAll(".call-history-item").forEach((row) => {
-    const open = () => showCallDetails(Number(row.dataset.callIndex));
+    const open = () => showCallDetails(entries[Number(row.dataset.callIndex)]);
     row.onclick = open;
     row.onkeydown = (event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); open(); } };
   });
+}
+
+async function refreshAdminCallHistory() {
+  const request = ++adminHistoryRequest;
+  const page = adminCallPage;
+  try {
+    const response = await fetch(`/api/operations/calls?adminsOnly=true&limit=${adminCallPageSize}&offset=${page * adminCallPageSize}`, { cache:"no-store" });
+    if (!response.ok) throw new Error("Shared call history is unavailable.");
+    const result = await response.json();
+    if (request !== adminHistoryRequest) return true;
+    if (page && page * adminCallPageSize >= (result.total || callLog.length)) {
+      adminCallPage = 0;
+      return refreshAdminCallHistory();
+    }
+    adminCallHistory = result;
+    document.getElementById("adminCallHistoryStatus").textContent = "";
+    renderCallHistory();
+    return true;
+  } catch {
+    if (request === adminHistoryRequest) {
+      document.getElementById("adminCallHistoryStatus").textContent = "Couldn’t refresh shared call history. Select Refresh to retry.";
+    }
+    return false;
+  }
 }
 
 function formatCallDuration(seconds) {
@@ -372,14 +424,14 @@ function showCallDetails(callIndex) {
     ["Called at", new Date(entry.at).toLocaleString([], { month:"short", day:"numeric", year:"numeric", hour:"numeric", minute:"2-digit" })],
     ["Call length", formatCallDuration(entry.duration)],
     ["Disposition", entry.disposition || "Not recorded"],
-    ["Lead stage", lead?.stage || "Not recorded"],
+    ["Lead stage", lead?.stage || entry.stage || "Not recorded"],
     ["Attempts", String(lead?.attempts || 0)],
     ["Follow-up", followUp],
     ["Appointment", entry.appointment || "None booked"],
     ["Time zone", lead?.zone || "Not recorded"]
   ];
   document.getElementById("callDetailsGrid").innerHTML = fields.map(([label, value]) => `<div class="call-detail-item"><span>${escapeHtml(label)}</span><strong>${escapeHtml(value)}</strong></div>`).join("");
-  document.getElementById("callDetailsNote").textContent = entry.note || (entry.actorEmail ? "" : lead?.notes) || "No call notes recorded.";
+  document.getElementById("callDetailsNote").textContent = entry.note || "";
   document.getElementById("callDetailsModal").classList.add("open");
   document.getElementById("callDetailsModal").setAttribute("aria-hidden", "false");
 }
@@ -417,26 +469,42 @@ function renderComparison() {
 }
 
 function renderLeadHistory(lead) {
-  const history = callLog.filter((entry) => entry.leadId === lead.id);
-  document.getElementById("leadHistoryCount").textContent = `${history.length} attempt${history.length === 1 ? "" : "s"}`;
-  document.getElementById("leadCallHistory").innerHTML = history.length ? [...history].reverse().map((entry) => `<div class="lead-history-row"><strong>${new Date(entry.at).toLocaleString([], {month:"short",day:"numeric",hour:"numeric",minute:"2-digit"})}</strong> · ${entry.duration || 0}s · ${escapeHtml(entry.disposition || "No disposition")}<br>${escapeHtml(entry.note || "No note")}${entry.appointment ? `<br>Appointment: ${escapeHtml(entry.appointment)}` : ""}</div>`).join("") : '<div class="history-empty">No calls for this lead yet.</div>';
-  if (lead.sharedLeadId) loadLeadCallHistory(lead, history);
+  drawLeadCallHistory(callLog.filter((entry) => entry.leadId === lead.id));
+  if (lead.sharedLeadId) loadLeadCallHistory(lead);
 }
 
-async function loadLeadCallHistory(lead, localHistory) {
+function drawLeadCallHistory(history) {
+  document.getElementById("leadHistoryCount").textContent = `${history.length} call${history.length === 1 ? "" : "s"}`;
+  document.getElementById("leadCallHistory").innerHTML = history.length ? [...history].sort((a,b) => new Date(b.at) - new Date(a.at)).map((entry) => `<div class="lead-history-row"><strong>${escapeHtml(activityDate(entry.at))}</strong> · Called by ${escapeHtml(entry.actorEmail || "Admin")}<br>${escapeHtml(entry.disposition || "Call logged")}${entry.duration ? ` · ${formatCallDuration(entry.duration)}` : ""}${entry.note ? `<br>${escapeHtml(entry.note)}` : ""}</div>`).join("") : '<div class="history-empty">No calls for this lead yet.</div>';
+}
+
+async function loadLeadCallHistory(lead) {
+  const request = ++leadHistoryRequest;
   try {
     const response = await fetch(`/api/operations/leads/${encodeURIComponent(lead.sharedLeadId)}`, { cache:"no-store" });
     const payload = await response.json();
     if (!response.ok) throw new Error(payload.error || "Unable to load shared calls");
-    if (selectedIndex !== lead.id) return;
-    const calls = (payload.activities || []).filter((activity) => activity.activity_type === "call");
-    // Admin calls are already in its local log; the shared contractor records
-    // are read directly and never copied into that browser-owned log.
-    const history = [...localHistory.map((entry) => ({ ...entry, actorEmail:"Admin" })), ...calls.filter((call) => call.actor_role === "contractor").map((call) => ({ at:call.created_at, actorEmail:call.actor_email, disposition:call.disposition, note:call.note, duration:call.duration_seconds }))].sort((a,b) => new Date(b.at) - new Date(a.at));
-    document.getElementById("leadHistoryCount").textContent = `${history.length} calls`;
-    document.getElementById("leadCallHistory").innerHTML = history.length ? history.map((entry) => `<div class="lead-history-row"><strong>${escapeHtml(activityDate(entry.at))}</strong> · Called by ${escapeHtml(entry.actorEmail)}<br>${escapeHtml(entry.disposition || "Call logged")}${entry.duration ? ` · ${formatCallDuration(entry.duration)}` : ""}<br>${escapeHtml(entry.note || "No call note")}</div>`).join("") : '<div class="history-empty">No calls for this lead yet.</div>';
+    if (selectedIndex !== lead.id || request !== leadHistoryRequest) return true;
+    const history = (payload.activities || []).filter((activity) => activity.activity_type === "call").map(sharedCallEntry);
+    const matched = new Set();
+    for (const local of callLog.filter((entry) => entry.leadId === lead.id)) {
+      const duplicate = history.find((call) => !matched.has(call) && (local.sharedActivityId
+        ? call.sharedActivityId === local.sharedActivityId
+        : !local.syncState && call.actorRole === "admin" && Number(local.duration || 0) === call.duration
+          && Math.abs(new Date(local.at) - new Date(call.at)) < 15000));
+      if (duplicate) {
+        matched.add(duplicate);
+        if (!duplicate.note) duplicate.note = local.note;
+        if (!duplicate.disposition) duplicate.disposition = local.disposition;
+      } else if (!local.sharedActivityId) history.push(local);
+    }
+    drawLeadCallHistory(history);
+    return true;
   } catch {
-    if (selectedIndex === lead.id) document.getElementById("leadCallHistory").insertAdjacentHTML("beforeend", '<div class="history-empty">Shared call history could not be loaded. Reopen this lead to retry.</div>');
+    if (selectedIndex === lead.id && request === leadHistoryRequest && !document.getElementById("leadHistoryError")) {
+      document.getElementById("leadCallHistory").insertAdjacentHTML("beforeend", '<div class="history-empty" id="leadHistoryError">Shared call history could not be loaded. Reopen this lead to retry.</div>');
+    }
+    return false;
   }
 }
 
@@ -896,10 +964,10 @@ function sharedLegacyLead(lead) {
 
 async function recordSharedAdminActivity(lead, activity = {}) {
   if (lead.sharedLeadId) {
-    if (lead.name !== lead.sharedName || lead.notes !== lead.sharedNotes) {
+    if (lead.name !== lead.sharedName) {
       const profileResponse = await fetch(`/api/operations/leads/${encodeURIComponent(lead.sharedLeadId)}`, {
         method:"PATCH", headers:{ "Content-Type":"application/json" },
-        body:JSON.stringify({ name:lead.name, notes:lead.notes || "", previousName:lead.sharedName, previousNotes:lead.sharedNotes }),
+        body:JSON.stringify({ name:lead.name, notes:lead.sharedNotes || "", previousName:lead.sharedName, previousNotes:lead.sharedNotes || "" }),
       });
       const profile = await profileResponse.json();
       if (!profileResponse.ok) throw new Error(profile.error || "Unable to save lead details");
@@ -909,7 +977,7 @@ async function recordSharedAdminActivity(lead, activity = {}) {
     if (!activity.activityType) return { lead:{ id:lead.sharedLeadId } };
     const response = await fetch("/api/operations/activities", {
       method:"POST", headers:{ "Content-Type":"application/json" },
-      body:JSON.stringify({ ...activity, leadId:lead.sharedLeadId, note:activity.note === lead.notes ? "" : activity.note }),
+      body:JSON.stringify({ ...activity, leadId:lead.sharedLeadId }),
     });
     const result = await response.json();
     if (!response.ok) throw new Error(result.error || "Unable to save lead activity");
@@ -922,6 +990,9 @@ async function recordSharedAdminActivity(lead, activity = {}) {
   });
   const payload = await response.json();
   if (!response.ok) throw new Error(payload.error || "Unable to share lead activity");
+  lead.sharedLeadId = payload.lead.id;
+  lead.sharedName = lead.name;
+  lead.sharedNotes = payload.lead.notes ?? lead.notes ?? "";
   return payload;
 }
 
@@ -1337,7 +1408,13 @@ function orderedLeads() {
   const stage = document.getElementById("filterStage").value;
   const disposition = document.getElementById("filterDisposition").value;
   const lastContact = document.getElementById("filterLastContact").value;
-  return leads.filter((lead) => lead.campaign === activeCampaign && !lead.called && !lead.dnc && (!zone || lead.zone === zone) && (!stage || lead.stage === stage) && (!disposition || lead.disposition === disposition) && (!lastContact || lead.lastContact === lastContact)).sort((a, b) => {
+  return leads.filter((lead) => {
+    if (lead.campaign !== activeCampaign) return false;
+    const blocked = lead.dnc || lead.stage === "Do Not Call";
+    if (stage === "Do Not Call" ? !blocked : blocked || lead.called) return false;
+    return (!zone || lead.zone === zone) && (!stage || lead.stage === stage)
+      && (!disposition || lead.disposition === disposition) && (!lastContact || lead.lastContact === lastContact);
+  }).sort((a, b) => {
     // Work the original Parsity School list before subsequently imported batches.
     if (activeCampaign === "school") {
       const schoolBatchPriority = (lead) => lead.source === "Workbook import" ? 0 : lead.source === "CSV import" ? 1 : lead.source === "Apollo CSV import · #17 merge" ? 2 : 1;
@@ -1476,9 +1553,12 @@ function selectLead(index) {
   linkedin.href = linkedinUrl || "#";
   linkedin.toggleAttribute("aria-disabled", !linkedinUrl);
   linkedin.onclick = (event) => { if (!linkedinUrl) event.preventDefault(); };
-  document.getElementById("notes").value = lead.notes;
+  document.getElementById("notes").value = "";
+  document.getElementById("saved").textContent = "";
+  document.getElementById("followUp").value = lead.followAt ? new Date(lead.followAt).toISOString().slice(0, 10) : "";
+  document.getElementById("leadContext").open = false;
   renderGoogleReviewProfile(lead);
-  document.getElementById("disposition").value = lead.disposition || "";
+  document.getElementById("disposition").value = lead.dnc || lead.stage === "Do Not Call" ? "Do Not Call" : lead.disposition || "";
   const customScript = String(lead.notes || "").match(/(?:^|\n)Call script:\s*\n?([\s\S]*?)(?=\n(?:Source|Verified|Industry):|$)/i)?.[1]?.trim();
   const script = callScripts[lead.campaign] || (lead.campaign.startsWith("onyx-review-") ? callScripts.reviews : callScripts.school);
   document.getElementById("scriptCampaign").textContent = campaigns.find((campaign) => campaign.id === lead.campaign)?.name || "";
@@ -1562,7 +1642,7 @@ function syncLeadContactControls(lead) {
   document.getElementById("saveLead").disabled = (activeCallLeadId !== null);
 }
 
-import("../communications.mjs?v=twilio-call-controls").then(async (module) => {
+import("../communications.mjs?v=shared-call-history").then(async (module) => {
   adminCommunications = module;
   return module.communicationsStatus();
 }).catch(() => ({ unavailable: true })).then((status) => {
@@ -1592,7 +1672,9 @@ function updateLiveTimer(label, startedAt) {
   callInterval = setInterval(render, 1000);
 }
 
-function finishAdminCall(lead, { durationSeconds, attempted, message }) {
+const adminCallWrites = new Map();
+
+async function finishAdminCall(lead, { durationSeconds, attempted, message, grantId }) {
   clearInterval(callInterval);
   activeCallLeadId = null;
   endActiveCall = null;
@@ -1606,7 +1688,7 @@ function finishAdminCall(lead, { durationSeconds, attempted, message }) {
   muteButton.onclick = null;
   document.getElementById("callFeedback").textContent = message;
   syncLeadContactControls(lead);
-  if (!attempted) return;
+  if (!attempted && (!grantId || !await adminCommunications.wasVoiceCallAttempted(grantId).catch(() => false))) return;
 
   const campaign = campaigns.find((item) => item.id === lead.campaign);
   if (!campaign) return;
@@ -1615,26 +1697,38 @@ function finishAdminCall(lead, { durationSeconds, attempted, message }) {
   lead.attempts += 1;
   lead.stage = lead.stage === "New" ? "Contacted" : lead.stage;
   lead.lastContact = now.toISOString().slice(0, 10);
-  callLog.push({ leadId: lead.id, name: lead.name, phone: lead.phone, campaign: campaign.name,
-    at: now.toISOString(), duration: durationSeconds, disposition: lead.disposition || "", note: "" });
+  const disposition = lead.dnc ? "Do Not Call" : !attempted && message !== "Call canceled." ? "Call failed" : "";
+  const entry = { leadId: lead.id, name: lead.name, phone: lead.phone, campaign: campaign.name,
+    at: now.toISOString(), duration: durationSeconds, disposition, note: "", syncState:"pending" };
+  callLog.push(entry);
   campaign.calls += 1;
   campaign.talkSeconds = (campaign.talkSeconds || 0) + durationSeconds;
   campaign.talk = formatTalkTime(campaign.talkSeconds);
   updateConnectRate(campaign);
-  document.getElementById("detailAttempts").textContent = String(lead.attempts);
-  document.getElementById("detailStage").value = lead.stage;
   persistActivity();
   refreshActivityViews();
-  renderLeadHistory(lead);
-  recordSharedAdminActivity(lead, {
+  if (selectedIndex === lead.id) renderLeadHistory(lead);
+  const saved = recordSharedAdminActivity(lead, {
     activityType: "call",
-    disposition: lead.disposition,
+    disposition,
     durationSeconds,
     scheduledFor: lead.followAt ? new Date(lead.followAt).toISOString() : null,
     nextStage: ["Won", "Lost"].includes(lead.stage) ? "" : lead.stage,
-  }).then(() => loadSharedPipeline({ quiet:true })).catch((error) => {
+  }).then((result) => {
+    entry.sharedActivityId = result.activity.id;
+    delete entry.syncState;
+    persistActivity();
+    if (selectedIndex === lead.id) renderLeadHistory(lead);
+    if (!document.getElementById("callHistoryPanel").hidden) refreshAdminCallHistory();
+    loadSharedPipeline({ quiet:true });
+  }).catch((error) => {
+    entry.syncState = "failed";
+    persistActivity();
     notify(`${error.message || "Unable to sync call"} · call retained in this browser`);
+  }).finally(() => {
+    if (adminCallWrites.get(lead.id) === saved) adminCallWrites.delete(lead.id);
   });
+  adminCallWrites.set(lead.id, saved);
 }
 
 document.getElementById("callLead").onclick = async () => {
@@ -1643,6 +1737,7 @@ document.getElementById("callLead").onclick = async () => {
     || !adminCommunicationsStatus || adminCommunicationsStatus.unavailable) return;
   activeCallLeadId = lead.id;
   document.getElementById("callFeedback").textContent = "";
+  document.getElementById("disposition").value = "";
   syncLeadContactControls(lead);
   document.getElementById("callState").classList.add("show");
   const endButton = document.getElementById("endCall");
@@ -1819,21 +1914,14 @@ document.getElementById("bookAppointment").onclick = () => {
   });
   notify("Appointment booked");
 };
-let noteTimer;
 document.getElementById("notes").oninput = () => {
-  document.getElementById("saved").textContent = "Saving…";
-  clearTimeout(noteTimer);
-  noteTimer = setTimeout(() => {
-    const lead = getLead(selectedIndex);
-    if (lead) lead.notes = document.getElementById("notes").value;
-    document.getElementById("saved").textContent = lead?.sharedLeadId ? "Save lead to sync changes" : "Saved";
-    persistActivity();
-  }, 500);
+  document.getElementById("saved").textContent = document.getElementById("notes").value.trim() ? "Unsaved note" : "";
 };
 document.getElementById("previousPage").onclick = () => { if (currentPage > 0) { currentPage -= 1; renderRows(); } };
 document.getElementById("nextPage").onclick = () => { if ((currentPage + 1) * pageSize < orderedLeads().length) { currentPage += 1; renderRows(); } };
 document.getElementById("saveLead").onclick = async () => {
   const lead = getLead(selectedIndex);
+  if (!lead || activeCallLeadId !== null) return;
   const editedName = document.getElementById("detailNameInput").hidden ? document.getElementById("detailName").textContent.trim() : document.getElementById("detailNameInput").value.trim();
   if (!editedName) { notify("Enter a contact name before saving"); return; }
   lead.name = editedName;
@@ -1842,42 +1930,58 @@ document.getElementById("saveLead").onclick = async () => {
   const wasWon = lead.stage === "Won";
   const wasClosedDeal = lead.stage === "Won" || lead.stage === "Lost";
   const disposition = document.getElementById("disposition").value;
+  const note = document.getElementById("notes").value.trim();
   if (disposition && disposition !== lead.disposition) {
     lead.disposition = disposition;
   }
   lead.stage = document.getElementById("detailStage").value;
-  lead.dnc = document.getElementById("doNotCall").checked;
+  lead.dnc = document.getElementById("doNotCall").checked || disposition === "Do Not Call" || lead.stage === "Do Not Call";
   if (lead.dnc) lead.stage = "Do Not Call";
   if (!wasWon && lead.stage === "Won") { campaign.deals += 1; lead.wonAt = Date.now(); playCelebration(); }
   if (wasWon && lead.stage !== "Won") { campaign.deals = Math.max(0, campaign.deals - 1); lead.wonAt = null; }
   const followUp = document.getElementById("followUp").value;
-  lead.followAt = followUp ? new Date(`${followUp}T09:00:00`).getTime() : null;
+  lead.followAt = !lead.dnc && followUp ? new Date(`${followUp}T09:00:00`).getTime() : null;
   const latest = [...callLog].reverse().find((entry) => entry.leadId === lead.id);
-  if (latest) { latest.disposition = lead.disposition; latest.note = lead.notes; }
   updateConnectRate(campaign);
   updateFollowups(campaign);
   persistActivity();
   refreshActivityViews();
-  const sharedSave = lead.stage === "Won" || lead.stage === "Lost"
-    ? saveSharedAdminDeal(lead, lead.stage === "Won" ? "won" : "lost")
-    : wasClosedDeal
-      ? saveSharedAdminDeal(lead, "open", lead.stage)
-      : recordSharedAdminActivity(lead, {
-        activityType:"stage_change",
-        disposition:lead.disposition,
-        note:lead.notes,
-        scheduledFor:lead.followAt ? new Date(lead.followAt).toISOString() : null,
-        nextStage:lead.stage
-      });
+  const saveButton = document.getElementById("saveLead");
+  saveButton.disabled = true;
   try {
-    await sharedSave;
+    await adminCallWrites.get(lead.id);
+    if (lead.stage === "Won" || lead.stage === "Lost") {
+      await saveSharedAdminDeal(lead, lead.stage === "Won" ? "won" : "lost");
+    } else if (wasClosedDeal) {
+      await saveSharedAdminDeal(lead, "open", lead.stage);
+    }
+    const result = await recordSharedAdminActivity(lead, {
+      activityType:"stage_change",
+      disposition,
+      note,
+      callActivityId:latest?.sharedActivityId,
+      scheduledFor:lead.followAt ? new Date(lead.followAt).toISOString() : null,
+      nextStage:["Won", "Lost"].includes(lead.stage) ? "" : lead.stage
+    });
+    const storedNotes = result.lead?.notes;
+    if (typeof storedNotes === "string") {
+      lead.notes = storedNotes;
+      if (lead.sharedLeadId) lead.sharedNotes = storedNotes;
+    }
+    if (latest) {
+      if (disposition) latest.disposition = disposition;
+      if (note) latest.note = [latest.note, note].filter(Boolean).join("\n\n");
+    }
+    persistActivity();
     await loadSharedPipeline({ quiet:true });
+    if (!document.getElementById("callHistoryPanel").hidden) refreshAdminCallHistory();
   } catch (error) {
-    if (!sharedWorkspace.adminMasterSynced) closeDetail();
-    notify(sharedWorkspace.adminMasterSynced ? `${error.message || "Unable to sync lead"} · keep this lead open and retry` : `${error.message || "Unable to sync lead"} · saved in this browser`);
+    notify(`${error.message || "Unable to sync lead"} · keep this lead open and retry`);
     return;
+  } finally {
+    if (selectedIndex === lead.id) saveButton.disabled = activeCallLeadId !== null;
   }
-  closeDetail();
+  if (selectedIndex === lead.id) closeDetail();
   notify(`${lead.name} saved`);
 };
 document.querySelectorAll(".nav-button").forEach((button) => { button.onclick = () => showView(button.dataset.view); });
@@ -1951,7 +2055,11 @@ document.getElementById("toggleCallHistory").onclick = () => {
   const panel = document.getElementById("callHistoryPanel");
   panel.hidden = !panel.hidden;
   document.getElementById("toggleCallHistory").textContent = panel.hidden ? "View Admin call history" : "Hide Admin call history";
+  if (!panel.hidden) refreshAdminCallHistory();
 };
+document.getElementById("refreshAdminCalls").onclick = () => refreshAdminCallHistory();
+document.getElementById("adminCallsPrevious").onclick = () => { adminCallPage = Math.max(0, adminCallPage - 1); refreshAdminCallHistory(); };
+document.getElementById("adminCallsNext").onclick = () => { adminCallPage++; refreshAdminCallHistory(); };
 document.getElementById("toggleCalendar").onclick = () => {
   const panel = document.getElementById("calendarPanel");
   panel.hidden = !panel.hidden;
@@ -1975,35 +2083,59 @@ document.getElementById("clearFilters").onclick = () => {
   currentPage = 0;
   renderRows();
 };
-document.getElementById("doNotCall").onchange = async (event) => {
+const doNotCallInput = document.getElementById("doNotCall");
+const dispositionInput = document.getElementById("disposition");
+async function setDoNotCall(blocked) {
   const lead = getLead(selectedIndex);
   if (!lead) return;
-  lead.dnc = event.target.checked;
+  lead.dnc = blocked;
   if (lead.dnc) {
-    lead.stageBeforeDnc = lead.stage === "Do Not Call" ? "New" : lead.stage;
+    if (lead.stage !== "Do Not Call") lead.stageBeforeDnc = lead.stage;
     lead.stage = "Do Not Call";
+    lead.disposition = "Do Not Call";
+    lead.followAt = null;
+    document.getElementById("followUp").value = "";
   } else if (lead.stage === "Do Not Call") {
     lead.stage = lead.stageBeforeDnc || "New";
+    if (lead.disposition === "Do Not Call") lead.disposition = "";
     delete lead.stageBeforeDnc;
   }
+  doNotCallInput.checked = blocked;
+  dispositionInput.value = lead.disposition;
   document.getElementById("detailStage").value = lead.stage;
   if (lead.dnc && activeCallLeadId === lead.id) endActiveCall?.();
   syncLeadContactControls(lead);
   persistActivity();
+  renderRows();
+  doNotCallInput.disabled = true;
+  dispositionInput.disabled = true;
+  const latest = [...callLog].reverse().find((entry) => entry.leadId === lead.id);
   try {
+    await adminCallWrites.get(lead.id);
     await recordSharedAdminActivity(lead, {
       activityType:"stage_change",
       disposition:lead.disposition,
-      note:lead.dnc ? "Marked Do Not Call from the admin workspace." : "Removed Do Not Call from the admin workspace.",
+      callActivityId:blocked ? latest?.sharedActivityId : undefined,
       durationSeconds:0,
       scheduledFor:lead.followAt ? new Date(lead.followAt).toISOString() : null,
       nextStage:lead.stage
     });
+    if (blocked && latest) latest.disposition = "Do Not Call";
+    persistActivity();
+    if (selectedIndex === lead.id) renderLeadHistory(lead);
+    if (!document.getElementById("callHistoryPanel").hidden) refreshAdminCallHistory();
     await loadSharedPipeline({ quiet:true });
     notify(lead.dnc ? "Lead marked Do Not Call" : "Lead restored to Open");
   } catch (error) {
     notify(`${error.message || "Unable to update Do Not Call"} · saved in this browser`);
+  } finally {
+    doNotCallInput.disabled = false;
+    dispositionInput.disabled = false;
   }
+}
+doNotCallInput.onchange = () => setDoNotCall(doNotCallInput.checked);
+dispositionInput.onchange = () => {
+  if (dispositionInput.value === "Do Not Call") setDoNotCall(true);
 };
 document.getElementById("leadImport").onchange = async (event) => {
   const file = event.target.files[0];
@@ -2304,6 +2436,14 @@ setInterval(renderRows, 60000);
 import('/dialer/backgroundPolling.mjs').then(({ createBackgroundPoller }) => {
   createBackgroundPoller(() => loadSharedPipeline({ quiet:true }), { intervalMs:120000 });
   createBackgroundPoller(refreshContractorActivity, { intervalMs:60000 });
+  createBackgroundPoller(async () => {
+    const lead = getLead(selectedIndex);
+    const results = await Promise.all([
+      document.getElementById("callHistoryPanel").hidden ? true : refreshAdminCallHistory(),
+      lead?.sharedLeadId ? loadLeadCallHistory(lead) : true
+    ]);
+    return results.every(Boolean);
+  }, { intervalMs:15000, retryMs:30000 });
 }).catch((error) => console.warn('Automatic refresh is unavailable; use Refresh.', error.message));
 refreshContractorActivity();
 // Shared operations are now the durable source of truth. Do not re-import the

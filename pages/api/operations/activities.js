@@ -37,6 +37,7 @@ export default async function activities(req, res) {
       durationSeconds: req.body?.durationSeconds,
       scheduledFor: req.body?.scheduledFor,
       nextStage: req.body?.nextStage,
+      callActivityId: principal.role === 'admin' ? req.body?.callActivityId : undefined,
     });
     return res.status(201).json(result);
   } catch (error) {

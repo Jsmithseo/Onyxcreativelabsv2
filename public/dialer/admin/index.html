@@ -178,6 +178,9 @@
       .call-state button[aria-pressed="true"] { background:var(--ink); color:white; }
       #endCall { color:var(--red); }
       .detail-head #callFeedback { margin-top:10px; font-size:13px; }
+      .lead-context { margin-top:20px; border-top:1px solid var(--line); border-bottom:1px solid var(--line); }
+      .lead-context summary { padding:12px 0; cursor:pointer; font-size:13px; font-weight:700; }
+      #adminCallHistoryStatus:empty { display:none; }
       .details-grid { display:grid; grid-template-columns:1fr 1fr; border-top:1px solid var(--line); border-left:1px solid var(--line); margin:20px 0 0; }
       .detail-field { min-width:0; padding:10px; border-right:1px solid var(--line); border-bottom:1px solid var(--line); }
       .detail-field label, .form-field label { display:block; color:var(--muted); font-size:11px; margin-bottom:3px; }
@@ -263,7 +266,13 @@
           <section class="panel"><div class="panel-head"><span>Campaigns</span><span id="campaignCount">3 active</span></div><div id="campaignRows"></div></section>
           <section class="panel" aria-labelledby="contractorReportTitle"><div class="panel-head"><span id="contractorReportTitle">Contractor activity report</span><button class="secondary" id="refreshContractorActivity">Refresh</button></div><div class="tool-body"><p id="contractorReportScope">Loading shared activity…</p></div><div id="contractorReportRows" aria-live="polite"></div></section>
           <section class="panel" aria-labelledby="sharedCallHistoryTitle"><div class="panel-head"><span id="sharedCallHistoryTitle">BDR call history</span><span id="sharedCallHistoryCount">0 calls</span></div><div class="tool-body"><label for="sharedCallsCampaign">Call history campaign</label><select id="sharedCallsCampaign"><option value="">All campaigns</option></select><p id="sharedCallHistoryScope">All dates · All campaigns</p></div><div class="history-row" style="font-weight:700;background:var(--soft);"><span>Lead / campaign</span><span>Called by</span><span>Outcome</span><span>Logged at</span></div><div id="sharedCallHistoryRows" aria-live="polite"></div><div class="tool-body button-row"><button class="secondary" id="sharedCallsPrevious">Previous</button><span id="sharedCallHistoryPage"></span><button class="secondary" id="sharedCallsNext">Next</button></div></section>
-          <section class="panel" id="callHistoryPanel" hidden><div class="panel-head"><span>Admin call history</span><span id="callHistoryCount">0 calls</span></div><div class="history-row" style="font-weight:700;background:var(--soft);"><span>Lead</span><span>Campaign</span><span>Phone</span><span>Called at</span></div><div id="callHistoryRows"></div></section>
+          <section class="panel" id="callHistoryPanel" aria-labelledby="adminCallHistoryTitle" hidden>
+            <div class="panel-head"><span id="adminCallHistoryTitle">Admin call history</span><span id="callHistoryCount">0 calls</span><button class="secondary" id="refreshAdminCalls" type="button">Refresh</button></div>
+            <div id="adminCallHistoryStatus" class="history-empty" role="status"></div>
+            <div class="history-row" style="font-weight:700;background:var(--soft);"><span>Lead</span><span>Campaign</span><span>Phone</span><span>Called at</span></div>
+            <div id="callHistoryRows"></div>
+            <div class="table-footer"><span id="adminCallHistoryPage"></span><div class="pager"><button id="adminCallsPrevious" type="button">Previous</button><button id="adminCallsNext" type="button">Next</button></div></div>
+          </section>
           <div style="margin-top:10px;" class="button-row"><button class="secondary" id="toggleCallHistory">View Admin call history</button><button class="secondary" id="toggleCalendar">Appointment calendar</button><button class="secondary" id="toggleComparison">Campaign comparison</button></div>
           <section class="panel" id="calendarPanel" hidden><div class="panel-head"><span>Appointment calendar</span><span id="appointmentCount">0 appointments</span></div><div class="tool-body"><select id="calendarRange"><option value="day">Today</option><option value="week" selected>Next 7 days</option><option value="all">All appointments</option></select></div><div class="history-row" style="font-weight:700;background:var(--soft);"><span>Lead</span><span>Campaign</span><span>Meeting</span><span>Date and time</span></div><div id="calendarRows"></div></section>
           <section class="panel" id="comparisonPanel" hidden><div class="panel-head"><span>Campaign comparison</span><span>Current activity</span></div><div class="history-row" style="font-weight:700;background:var(--soft);"><span>Campaign</span><span>Connect rate</span><span>Appointment rate</span><span>Deals</span></div><div id="comparisonRows"></div></section>
@@ -324,14 +333,17 @@
             <p id="callFeedback" role="status">Checking browser calling…</p>
             <div class="onyx-call-recording" id="trainingRecording" hidden></div>
           </div>
-          <section class="section lead-google-profile" id="leadGoogleProfile" aria-labelledby="leadGoogleProfileTitle" hidden>
-            <div class="section-head">
-              <h3 id="leadGoogleProfileTitle">Google Business Profile</h3>
-              <a id="leadGoogleListing" target="_blank" rel="noopener noreferrer">Open in Google Maps ↗</a>
+          <section class="section" aria-labelledby="wrapUpTitle">
+            <div class="section-head"><h3 id="wrapUpTitle">Wrap up</h3></div>
+            <div class="form-row">
+              <div class="form-field"><label for="disposition">Disposition</label><select id="disposition"><option value="">Choose outcome</option><option>Connected — qualified</option><option>Connected — follow up</option><option>Left voicemail</option><option>No answer</option><option>Not interested</option><option>Do Not Call</option></select></div>
+              <div class="form-field"><label for="followUp">Follow-up</label><input id="followUp" type="date" /></div>
             </div>
-            <p id="leadGoogleReviewCount"></p>
+            <label class="dnc-row"><span>Do not call this lead</span><input id="doNotCall" type="checkbox" /></label>
+            <div class="section-head"><label for="notes">Notes</label><span class="saved" role="status" id="saved"></span></div>
+            <textarea id="notes" rows="3"></textarea>
+            <div class="save-row"><button class="primary" id="saveLead" type="button">Save lead</button></div>
           </section>
-          <div class="section"><div class="section-head"><h3>Wrap up</h3></div><div class="form-row"><div class="form-field"><label for="disposition">Disposition</label><select id="disposition"><option value="">Choose outcome</option><option>Connected — qualified</option><option>Connected — follow up</option><option>Left voicemail</option><option>No answer</option><option>Not interested</option></select></div><div class="form-field"><label for="followUp">Follow-up</label><input id="followUp" type="date" value="2026-09-19" /></div></div><div class="save-row"><button class="primary" id="saveLead">Save lead</button></div></div>
           <div class="details-grid">
             <div class="detail-field wide"><label for="detailIndustry">Industry</label><input id="detailIndustry" type="text" placeholder="Not specified" /></div>
             <div class="detail-field"><label>Company</label><div id="detailCompany"></div></div><div class="detail-field"><label>Title</label><div id="detailTitle"></div></div>
@@ -340,12 +352,20 @@
             <div class="detail-field"><label>Time zone</label><div id="detailLocation"></div></div><div class="detail-field"><label>Campaign</label><div id="detailSource"></div></div>
             <div class="detail-field"><label>Attempts</label><div id="detailAttempts"></div></div><div class="detail-field"><label>Stage</label><select id="detailStage"><option>New</option><option>Contacted</option><option>Qualified</option><option>Appointment Set</option><option>Pitched</option><option>Won</option><option>Lost</option><option>Do Not Call</option></select></div>
           </div>
-          <div class="section"><div class="section-head"><h3>Company &amp; owner overview</h3></div><ul class="overview-list" id="companyOverview"></ul></div>
-          <div class="section"><div class="section-head"><h3>Company intelligence</h3><span class="saved">Lead-data signals</span></div><ul class="overview-list" id="companyIntelligence"></ul></div>
-          <div class="section"><div class="dnc-row"><div><h3>Do not call</h3><span class="saved">Blocks future call attempts</span></div><input id="doNotCall" type="checkbox" aria-label="Do not call this lead" /></div></div>
-          <div class="section"><div class="section-head"><h3>Call script</h3><span class="saved" id="scriptCampaign"></span></div><div class="script-box" id="callScript"></div></div>
           <div class="section"><div class="section-head"><h3>Lead call history</h3><span class="saved" id="leadHistoryCount">0 attempts</span></div><div id="leadCallHistory"></div></div>
-          <div class="section"><div class="section-head"><h3>Notes</h3><span class="saved" id="saved">Saved</span></div><textarea id="notes" aria-label="Lead notes"></textarea></div>
+          <details class="lead-context" id="leadContext">
+            <summary>Call script and company details</summary>
+            <div class="section"><div class="section-head"><h3>Call script</h3><span class="saved" id="scriptCampaign"></span></div><div class="script-box" id="callScript"></div></div>
+            <section class="section lead-google-profile" id="leadGoogleProfile" aria-labelledby="leadGoogleProfileTitle" hidden>
+              <div class="section-head">
+                <h3 id="leadGoogleProfileTitle">Google Business Profile</h3>
+                <a id="leadGoogleListing" target="_blank" rel="noopener noreferrer">Open in Google Maps ↗</a>
+              </div>
+              <p id="leadGoogleReviewCount"></p>
+            </section>
+            <div class="section"><div class="section-head"><h3>Company &amp; owner overview</h3></div><ul class="overview-list" id="companyOverview"></ul></div>
+            <div class="section"><div class="section-head"><h3>Company intelligence</h3></div><ul class="overview-list" id="companyIntelligence"></ul></div>
+          </details>
           <div class="section scheduler" id="scheduler"><div class="section-head"><h3>Appointment</h3></div>
             <div class="schedule-grid"><div class="form-field wide"><label for="meetingType">Meeting</label><select id="meetingType"><option>Discovery call</option><option>Product demo</option><option>Technical review</option><option>Follow-up call</option></select></div><div class="form-field"><label for="appointmentDate">Date</label><input id="appointmentDate" type="date" value="2026-09-22" /></div><div class="form-field"><label for="appointmentTime">Time</label><input id="appointmentTime" type="time" value="10:00" /></div></div>
             <div class="book-row"><div class="form-field"><label for="duration">Duration</label><select id="duration"><option value="15">15 minutes</option><option value="30" selected>30 minutes</option><option value="45">45 minutes</option><option value="60">60 minutes</option></select></div><button class="primary" id="bookAppointment">Book</button></div>
@@ -394,6 +414,6 @@
     <script src="../business-nontechnical-research.js"></script>
     <script src="../parsity-school-import-1042.js"></script>
     <script src="../parsity-school-import-17.js"></script>
-    <script src="./app.js?v=twilio-call-controls"></script>
+    <script src="./app.js?v=shared-call-history"></script>
   </body>
 </html>

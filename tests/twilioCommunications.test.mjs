@@ -133,8 +133,12 @@ test('Twilio routes enforce call access, preserve SMS history and record trainin
       To: '+12025550104',
     };
     assert.equal((await run(voice, { body: call })).code, 403);
+    const attemptQuery = { method:'GET', query:{ grantId:grantResponse.data.grantId } };
+    assert.equal((await run(sendVoiceSession, { ...attemptQuery, testPrincipal:contractor })).data.attempted, false);
     const routed = await run(voice, { body: call, headers: signed(call, 'voice') });
     assert.equal(routed.code, 200);
+    assert.equal((await run(sendVoiceSession, { ...attemptQuery, testPrincipal:contractor })).data.attempted, true);
+    assert.equal((await run(sendVoiceSession, { ...attemptQuery, testPrincipal:admin })).data.attempted, false);
     assert.match(routed.data, /<Number>\+12025550100<\/Number>/);
     assert.doesNotMatch(routed.data, /12025550104/);
     const replay = { ...call, CallSid: sid('CA', '6') };

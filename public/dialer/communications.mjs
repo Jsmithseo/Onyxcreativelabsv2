@@ -66,7 +66,7 @@ export function dialProspect({ leadId, expectedPhone, workspace, onState }) {
     controller.abort();
     queueMicrotask(() => device?.destroy());
     const durationSeconds = startedAt ? Math.floor((Date.now() - startedAt) / 1000) : 0;
-    onState({ phase: 'ended', durationSeconds, attempted, message });
+    onState({ phase: 'ended', durationSeconds, attempted, message, grantId });
   }
 
   function handleVoiceError(error) {
@@ -133,6 +133,11 @@ export function dialProspect({ leadId, expectedPhone, workspace, onState }) {
       device?.destroy();
     },
   };
+}
+
+export async function wasVoiceCallAttempted(grantId) {
+  const result = await request(`voice-session?grantId=${encodeURIComponent(grantId)}`, { signal: AbortSignal.timeout(5000) });
+  return result.attempted === true;
 }
 
 export function mountTrainingRecording(container, voice) {

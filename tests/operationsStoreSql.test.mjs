@@ -28,10 +28,10 @@ test('activity update keeps SQL binds aligned while preserving the owner', async
       scheduledFor: null, nextStage: 'Contacted',
     });
     assert.match(captured.sql, /follow_up_owner_email = follow_up_owner_email/);
-    assert.equal(captured.values.length, 11);
+    assert.equal(captured.values.length, 12);
     assert.equal(captured.values[6], 'owner@example.com');
     assert.equal(captured.values[8], 'note');
-    assert.deepEqual([...new Set([...captured.sql.matchAll(/\$(\d+)/g)].map((match) => Number(match[1])))].sort((a, b) => a - b), [1,2,3,4,5,6,7,8,9,10,11]);
+    assert.deepEqual([...new Set([...captured.sql.matchAll(/\$(\d+)/g)].map((match) => Number(match[1])))].sort((a, b) => a - b), [1,2,3,4,5,6,7,8,9,10,11,12]);
   } finally {
     store.setOperationsDatabaseForTests(null);
   }
