@@ -36,6 +36,21 @@ function loadVoiceSdk() {
   return sdkLoading;
 }
 
+function voiceErrorMessage(error, connected) {
+  if (error?.name === 'NotAllowedError' || error?.code === 31401) {
+    return 'Allow microphone access for Onyx in your browser, then try again.';
+  }
+  if (error?.name === 'NotFoundError' || error?.code === 31402) {
+    return 'Onyx could not use your microphone. Check that it is connected and available, then try again.';
+  }
+  if ([31201, 31202, 31203, 31204].includes(error?.code)) {
+    return 'Twilio could not authorize browser calling. Ask your Onyx administrator to check the Voice setup.';
+  }
+  const message = connected ? 'The connection dropped. You can call the lead again.'
+    : 'Twilio could not connect the call. Try again.';
+  return Number.isInteger(error?.code) ? `${message} (Twilio ${error.code})` : message;
+}
+
 export function dialProspect({ leadId, expectedPhone, workspace, onState }) {
   const controller = new AbortController();
   let device;
@@ -54,6 +69,10 @@ export function dialProspect({ leadId, expectedPhone, workspace, onState }) {
     onState({ phase: 'ended', durationSeconds, attempted, message });
   }
 
+  function handleVoiceError(error) {
+    finish(voiceErrorMessage(error, Boolean(startedAt)));
+  }
+
   (async () => {
     try {
       const [Device, session] = await Promise.all([
@@ -62,8 +81,8 @@ export function dialProspect({ leadId, expectedPhone, workspace, onState }) {
       ]);
       if (ended) return;
       if (!Device.isSupported) throw new Error('This browser does not support VoIP calling.');
-      device = new Device(session.token, { closeProtection: true });
-      device.on('error', () => finish('Could not connect. Check your microphone permissions and try again.'));
+      device = new Device(session.token, { closeProtection: true, enableImprovedSignalingErrorPrecision: true });
+      device.on('error', handleVoiceError);
       grantId = session.grantId;
       call = await device.connect({ params: { GrantId: grantId } });
       if (ended) return;
@@ -85,16 +104,22 @@ export function dialProspect({ leadId, expectedPhone, workspace, onState }) {
       call.on('disconnect', () => finish(startedAt ? 'Call ended.' : 'Call ended before connecting.'));
       call.on('cancel', () => finish('Call canceled.'));
       call.on('reject', () => finish('Call was declined.'));
-      call.on('error', () => finish('The call encountered a connection error.'));
+      call.on('error', handleVoiceError);
       if (call.status() === 'ringing') ringing();
       if (call.status() === 'open') connected();
       if (call.status() === 'closed') finish('Call ended before connecting.');
     } catch (error) {
-      finish(error.name === 'NotAllowedError' ? 'Allow microphone access to place a call.' : error.message);
+      if (device) handleVoiceError(error);
+      else finish(error.message);
     }
   })();
 
   return {
+    toggleMute() {
+      if (ended || call?.status() !== 'open') return;
+      call.mute(!call.isMuted());
+      return call.isMuted();
+    },
     trainingRecording(action, consentConfirmed) {
       if (ended || !grantId || !startedAt) throw new Error('Connect the call before using training recording.');
       return request('call-recording', { workspace, body: { grantId, action, consentConfirmed } });

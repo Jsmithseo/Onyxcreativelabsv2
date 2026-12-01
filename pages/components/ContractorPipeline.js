@@ -598,6 +598,13 @@ export default function ContractorPipeline({ signedInEmail, onSignOut }) {
     }
   }
 
+  function toggleCallMute() {
+    const muted = voiceCall.current?.toggleMute();
+    if (typeof muted === 'boolean') {
+      setLiveCall((current) => current && { ...current, muted });
+    }
+  }
+
   async function saveActivity(event) {
     event.preventDefault();
     if (!selectedLead || savingRef.current) return;
@@ -695,7 +702,8 @@ export default function ContractorPipeline({ signedInEmail, onSignOut }) {
   const activeCall = Boolean(liveCall && liveCall.leadId === selectedLead?.id);
   const canContact = Boolean(phoneLink(currentLead?.phone) && currentLead.stage !== 'Do Not Call');
   const callPhase = { connecting: 'Connecting…', ringing: 'Ringing…', reconnecting: 'Reconnecting…',
-    connected: `Live call · ${duration(callSeconds)}`, manual: `Call timer · ${duration(callSeconds)}` };
+    connected: 'Live call', manual: 'Call timer' };
+  const manualCalling = communications && !communications.unavailable && !communications.voice;
   const today = new Date().toLocaleDateString([], { month: 'short', day: 'numeric', year: 'numeric' });
   const campaignPicker = <label className="campaign-picker">Campaign<select value={activeCampaign} onChange={(event) => setActiveCampaign(event.target.value)}>{workspace.campaigns.map((campaign) => <option key={campaign.id} value={campaign.id}>{campaign.name}</option>)}</select></label>;
   const metrics = [['Calls today', dashboard.stats?.calls_today || 0], ['Talk time', duration(dashboard.stats?.talk_seconds)], ['Appointments', dashboard.stats?.appointments_today || 0], ['Deals closed', dashboard.stats?.deals_closed || 0], ['Connect rate', `${dashboard.stats?.connect_rate || 0}%`], ['Follow-ups due', dashboard.stats?.follow_ups_due || 0]];
@@ -794,15 +802,22 @@ export default function ContractorPipeline({ signedInEmail, onSignOut }) {
           <button type="button" aria-label="Close lead details" disabled={activeCall || saving} onClick={() => { setSelectedLead(null); setPipelineReadOnly(false); }}>×</button>
         </header>
         {!pipelineReadOnly && <div className="queue-detail-actions">
-          {activeCall ? <button className="secondary" type="button" onClick={endCall} disabled={!communications?.voice && !liveCall.startedAt}>{liveCall.phase === 'manual' ? 'End call timer' : 'End call'}</button> : <button className="primary" type="button" disabled={saving || !canContact || !communications || communications.unavailable} onClick={startCall}>Call lead</button>}
+          {activeCall ? <button className="secondary" type="button" onClick={endCall} disabled={!communications?.voice && !liveCall.startedAt}>{manualCalling ? 'End call timer' : 'End call'}</button> : <button className="primary" type="button" disabled={saving || !canContact || !communications || communications.unavailable} onClick={startCall}>{manualCalling ? 'Call with phone app' : 'Call with Twilio'}</button>}
           {communications?.sms && canContact && !activeCall && <ProspectText leadId={currentLead.id} />}
           <button className="secondary" type="button" disabled={saving || activeCall} onClick={openAppointmentScheduler}>Appointment scheduler</button>
         </div>}
-        {activeCall && <div className="queue-call-state">{callPhase[liveCall.phase]}</div>}
+        {activeCall && <div className="queue-call-state">
+          <div><span role="status">{callPhase[liveCall.phase]}</span>{liveCall.startedAt && <span aria-hidden="true"> · {duration(callSeconds)}</span>}</div>
+          {communications?.voice && liveCall.startedAt && (
+            <button className="secondary" type="button" aria-pressed={Boolean(liveCall.muted)} disabled={liveCall.phase !== 'connected'} onClick={toggleCallMute}>Mute microphone</button>
+          )}
+        </div>}
         {activeCall && communications?.recordings && liveCall.startedAt && voiceCall.current && (
           <TrainingRecording voiceCall={voiceCall} />
         )}
-        {(callMessage || communications?.unavailable) && <div className="queue-call-state" role="status">{callMessage || 'Calling settings could not be loaded. Refresh to try again.'}</div>}
+        {!pipelineReadOnly && !activeCall && (callMessage || communications?.unavailable || (manualCalling && canContact)) && <div className="queue-call-state" role="status">
+          {callMessage || (manualCalling ? 'Browser calling is unavailable. You can use your phone app.' : 'Calling settings could not be loaded. Refresh to try again.')}
+        </div>}
         {pipelineReadOnly ? <section className="queue-read-only"><h3>{bookedLead ? 'Appointment booked · With Admin' : 'Read-only pipeline record'}</h3><p>{bookedLead ? 'Admin will conduct the appointment and presentation and manage sales updates. You can follow this lead’s status here. Access is limited to you and Admin.' : 'Open this lead from the Leads tab to record calls or book an appointment.'}</p></section> : <form className="queue-wrap-up" onSubmit={saveActivity}>
           <h3>{showScheduler ? 'Record booked appointment' : 'Log call'}</h3>
           {!showScheduler && <p className="call-log-help">Manually log this call. Your BDR identity and the time are saved automatically.</p>}
@@ -869,7 +884,8 @@ export default function ContractorPipeline({ signedInEmail, onSignOut }) {
       .bdr-workspace .call-log-help,.bdr-workspace .call-log-footnote{margin:8px 0 0;color:var(--muted);font-size:12px;line-height:1.5}.bdr-workspace .call-log-footnote{font-size:11px}.bdr-workspace .queue-wrap-up .call-note-input{margin-top:11px}.bdr-workspace .queue-wrap-up textarea{margin:0;min-height:78px;font-size:13px}.bdr-workspace .queue-wrap-up input{min-width:0;font-size:12px}.bdr-workspace .queue-save-row .primary{width:100%;min-height:40px}.bdr-workspace .call-save-error{margin:10px 0 0;color:#9f2e1d;font-size:12px}
       .bdr-workspace .queue-detail{position:fixed;z-index:20;top:60px;right:0;bottom:0;width:min(420px,100%);padding:22px;overflow:auto;background:#fff;border-left:1px solid var(--line);box-shadow:-12px 0 30px rgba(0,0,0,.08)}
       .bdr-workspace .queue-detail-head{display:flex;align-items:flex-start;justify-content:space-between;gap:14px;padding-bottom:20px;border-bottom:1px solid var(--line)}.bdr-workspace .queue-detail-head h2{margin:0;font-size:21px;letter-spacing:-.025em}.bdr-workspace .queue-detail-head p{margin:4px 0 0;color:var(--muted);font-size:14px}.bdr-workspace .queue-detail-head button{width:30px;height:30px;flex:0 0 auto;border:1px solid var(--line);border-radius:6px;background:#fff;color:var(--ink);font-size:18px;line-height:1;cursor:pointer}
-      .bdr-workspace .queue-detail-actions{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:17px}.bdr-workspace .queue-detail-actions button{height:50px}.bdr-workspace .queue-call-state{display:flex;justify-content:center;margin-top:12px;padding:9px 11px;background:#edf8f2;color:var(--green);font-size:13px;font-weight:700}
+      .bdr-workspace .queue-detail-actions{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:17px}.bdr-workspace .queue-detail-actions button{height:50px}.bdr-workspace .queue-call-state{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between;margin-top:12px;padding:9px 11px;background:#edf8f2;color:var(--green);font-size:13px;font-weight:700}
+      .bdr-workspace .queue-call-state button{min-height:32px;padding:0 8px;font-size:12px}.bdr-workspace .queue-call-state button[aria-pressed=true]{background:var(--ink);color:white}
       .bdr-workspace .queue-wrap-up,.bdr-workspace .queue-read-only{margin-top:20px;padding-top:20px;border-top:1px solid var(--line)}.bdr-workspace .queue-wrap-up h3,.bdr-workspace .queue-read-only h3,.bdr-workspace .queue-notes h3,.bdr-workspace .queue-history h3{margin:0;font-size:13px}.bdr-workspace .queue-read-only p{margin:8px 0 0;color:var(--muted);font-size:12px;line-height:1.5}.bdr-workspace .queue-form-row{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px}.bdr-workspace .queue-wrap-up label{display:grid;gap:3px;color:var(--muted);font-size:11px}.bdr-workspace .queue-wrap-up select,.bdr-workspace .queue-wrap-up input{margin:0}.bdr-workspace .calendar-helper{margin:10px 0 8px;color:var(--muted);font-size:12px}.bdr-workspace .calendar-reopen{width:100%;margin:0 0 10px}.bdr-workspace .queue-save-row{display:flex;justify-content:flex-end;margin-top:10px}
       .bdr-workspace .queue-detail-grid{display:grid;grid-template-columns:1fr 1fr;margin-top:24px;border-top:1px solid var(--line);border-left:1px solid var(--line)}.bdr-workspace .queue-detail-grid>div,.bdr-workspace .queue-detail-grid>label{min-width:0;margin:0;padding:10px;border-right:1px solid var(--line);border-bottom:1px solid var(--line)}.bdr-workspace .queue-detail-grid .wide{grid-column:1/-1}.bdr-workspace .queue-detail-grid small{display:block;margin-bottom:3px;color:var(--muted);font-size:11px}.bdr-workspace .queue-detail-grid strong,.bdr-workspace .queue-detail-grid a{display:block;color:var(--ink);font-size:13px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}.bdr-workspace .queue-detail-grid input,.bdr-workspace .queue-detail-grid select{margin:0}.bdr-workspace .queue-detail-grid label{color:var(--muted);font-size:11px}
       .bdr-workspace .queue-notes,.bdr-workspace .queue-history{margin-top:20px;padding-top:20px;border-top:1px solid var(--line)}.bdr-workspace .queue-notes>div{display:flex;align-items:center;justify-content:space-between;margin-bottom:9px}.bdr-workspace .queue-notes span{color:var(--muted);font-size:11px}.bdr-workspace .queue-notes textarea{width:100%;margin:0}.bdr-workspace .queue-history article{padding:10px 0;border-top:1px solid var(--line)}.bdr-workspace .queue-history article:first-of-type{margin-top:9px}.bdr-workspace .queue-history article strong,.bdr-workspace .queue-history article span{display:block;font-size:12px}.bdr-workspace .queue-history article span,.bdr-workspace .queue-history p{color:var(--muted);font-size:11px}.bdr-workspace .queue-history article p{margin:5px 0 0;font-size:12px;line-height:1.45}

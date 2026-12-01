@@ -172,8 +172,12 @@
       .primary { border:1px solid var(--ink); background:var(--ink); color:white; } .primary:hover { background:#333; }
       .secondary { border:1px solid var(--line); background:white; color:var(--ink); } .secondary:hover { background:var(--soft); }
       .call-state { display:none; margin-top:12px; padding:9px 11px; background:#edf8f2; color:var(--green); font-size:13px; }
-      .call-state.show { display:flex; align-items:center; justify-content:space-between; }
-      .call-state button { border:0; background:transparent; color:var(--red); font-size:12px; font-weight:700; }
+      .call-state.show { display:flex; flex-wrap:wrap; gap:8px; align-items:center; justify-content:space-between; }
+      .call-state-actions { display:flex; gap:8px; }
+      .call-state button { min-height:32px; padding:0 8px; font-size:12px; }
+      .call-state button[aria-pressed="true"] { background:var(--ink); color:white; }
+      #endCall { color:var(--red); }
+      .detail-head #callFeedback { margin-top:10px; font-size:13px; }
       .details-grid { display:grid; grid-template-columns:1fr 1fr; border-top:1px solid var(--line); border-left:1px solid var(--line); margin:20px 0 0; }
       .detail-field { min-width:0; padding:10px; border-right:1px solid var(--line); border-bottom:1px solid var(--line); }
       .detail-field label, .form-field label { display:block; color:var(--muted); font-size:11px; margin-bottom:3px; }
@@ -309,8 +313,15 @@
         </section>
         <aside class="detail" id="leadDetail" aria-live="polite" aria-hidden="true">
           <div class="detail-head"><div class="detail-top"><div><div class="lead-name-row"><h2 id="detailName"></h2><input id="detailNameInput" type="text" aria-label="Contact name" hidden /><button class="secondary edit-name-button" id="editContactName" type="button">Edit name</button></div><p id="detailRole"></p></div><button class="close-detail" id="closeDetail" aria-label="Close lead details">×</button></div>
-            <div class="actions"><button class="primary" id="callLead" type="button" disabled>Call lead</button><div id="textLead" hidden></div><button class="secondary" id="toggleScheduler">Appointment scheduler</button></div>
-            <div class="call-state" id="callState"><span id="callTimer">Calling · 00:00</span><button id="endCall">End call</button></div>
+            <div class="actions"><button class="primary" id="callLead" type="button" aria-describedby="callFeedback" disabled>Call with Twilio</button><div id="textLead" hidden></div><button class="secondary" id="toggleScheduler">Appointment scheduler</button></div>
+            <div class="call-state" id="callState">
+              <div><span id="callPhase" role="status"></span><span id="callTimer" aria-hidden="true"></span></div>
+              <div class="call-state-actions">
+                <button class="secondary" id="muteCall" type="button" aria-pressed="false" hidden>Mute microphone</button>
+                <button class="secondary" id="endCall" type="button">End call</button>
+              </div>
+            </div>
+            <p id="callFeedback" role="status">Checking browser calling…</p>
             <div class="onyx-call-recording" id="trainingRecording" hidden></div>
           </div>
           <section class="section lead-google-profile" id="leadGoogleProfile" aria-labelledby="leadGoogleProfileTitle" hidden>
@@ -383,6 +394,6 @@
     <script src="../business-nontechnical-research.js"></script>
     <script src="../parsity-school-import-1042.js"></script>
     <script src="../parsity-school-import-17.js"></script>
-    <script src="./app.js?v=google-profiles"></script>
+    <script src="./app.js?v=twilio-call-controls"></script>
   </body>
 </html>

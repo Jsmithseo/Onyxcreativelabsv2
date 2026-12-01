@@ -1451,6 +1451,7 @@ function selectLead(index) {
   unmountTextComposer?.();
   unmountTextComposer = null;
   selectedIndex = index;
+  document.getElementById("callFeedback").textContent = "";
   const detail = document.getElementById("leadDetail");
   document.getElementById("detailName").textContent = lead.name;
   document.getElementById("detailNameInput").value = lead.name;
@@ -1537,8 +1538,18 @@ async function resolveContactLeadId(lead) {
 function syncLeadContactControls(lead) {
   const blocked = lead.dnc || lead.stage === "Do Not Call";
   const call = document.getElementById("callLead");
-  call.disabled = blocked || !adminCommunicationsStatus || (activeCallLeadId !== null);
-  call.textContent = blocked ? "Do not call" : adminCommunicationsStatus?.voice ? "Call lead" : "Start call timer";
+  const status = adminCommunicationsStatus;
+  call.disabled = blocked || !status || status.unavailable || activeCallLeadId !== null;
+  call.textContent = blocked ? "Do not call" : status && !status.unavailable && !status.voice
+    ? "Start manual call timer" : "Call with Twilio";
+  if (activeCallLeadId === null) {
+    const feedback = document.getElementById("callFeedback");
+    if (!feedback.textContent && !blocked) {
+      if (!status) feedback.textContent = "Checking browser calling…";
+      else if (status.unavailable) feedback.textContent = "Calling settings could not be loaded. Refresh to try again.";
+      else if (!status.voice) feedback.textContent = "Twilio setup is required. Use the timer to log a call placed separately.";
+    }
+  }
   const text = document.getElementById("textLead");
   text.hidden = blocked || !lead.phone || !adminCommunicationsStatus?.sms || (activeCallLeadId !== null);
   if (!text.hidden && !unmountTextComposer) {
@@ -1551,23 +1562,32 @@ function syncLeadContactControls(lead) {
   document.getElementById("saveLead").disabled = (activeCallLeadId !== null);
 }
 
-import("../communications.mjs?v=twilio-2").then(async (module) => {
+import("../communications.mjs?v=twilio-call-controls").then(async (module) => {
   adminCommunications = module;
-  adminCommunicationsStatus = await module.communicationsStatus();
+  return module.communicationsStatus();
+}).catch(() => ({ unavailable: true })).then((status) => {
+  adminCommunicationsStatus = status;
   renderVoipProvider();
   const lead = getLead(selectedIndex);
-  if (lead) syncLeadContactControls(lead);
-}).catch(() => {
-  document.getElementById("voipStatus").textContent = "Unable to check Twilio configuration. Refresh to try again.";
+  if (lead) {
+    document.getElementById("callFeedback").textContent = "";
+    syncLeadContactControls(lead);
+  }
 });
 
+function showCallPhase(label) {
+  clearInterval(callInterval);
+  document.getElementById("callPhase").textContent = label;
+  document.getElementById("callTimer").textContent = "";
+}
+
 function updateLiveTimer(label, startedAt) {
+  showCallPhase(label);
   const timer = document.getElementById("callTimer");
   const render = () => {
     const callSeconds = Math.max(0, Math.floor((Date.now() - startedAt) / 1000));
-    timer.textContent = `${label} · ${String(Math.floor(callSeconds / 60)).padStart(2, "0")}:${String(callSeconds % 60).padStart(2, "0")}`;
+    timer.textContent = ` · ${String(Math.floor(callSeconds / 60)).padStart(2, "0")}:${String(callSeconds % 60).padStart(2, "0")}`;
   };
-  clearInterval(callInterval);
   render();
   callInterval = setInterval(render, 1000);
 }
@@ -1580,8 +1600,12 @@ function finishAdminCall(lead, { durationSeconds, attempted, message }) {
   unmountTrainingRecording = null;
   document.getElementById("trainingRecording").hidden = true;
   document.getElementById("callState").classList.remove("show");
+  const muteButton = document.getElementById("muteCall");
+  muteButton.hidden = true;
+  muteButton.setAttribute("aria-pressed", "false");
+  muteButton.onclick = null;
+  document.getElementById("callFeedback").textContent = message;
   syncLeadContactControls(lead);
-  notify(message);
   if (!attempted) return;
 
   const campaign = campaigns.find((item) => item.id === lead.campaign);
@@ -1615,13 +1639,16 @@ function finishAdminCall(lead, { durationSeconds, attempted, message }) {
 
 document.getElementById("callLead").onclick = async () => {
   const lead = getLead(selectedIndex);
-  if (!lead || lead.dnc || lead.stage === "Do Not Call" || activeCallLeadId !== null || !adminCommunicationsStatus) return;
+  if (!lead || lead.dnc || lead.stage === "Do Not Call" || activeCallLeadId !== null
+    || !adminCommunicationsStatus || adminCommunicationsStatus.unavailable) return;
   activeCallLeadId = lead.id;
+  document.getElementById("callFeedback").textContent = "";
   syncLeadContactControls(lead);
   document.getElementById("callState").classList.add("show");
-  const timer = document.getElementById("callTimer");
+  const endButton = document.getElementById("endCall");
 
   if (!adminCommunicationsStatus.voice) {
+    endButton.textContent = "End call timer";
     const startedAt = Date.now();
     updateLiveTimer("Call timer", startedAt);
     endActiveCall = () => finishAdminCall(lead, {
@@ -1632,7 +1659,9 @@ document.getElementById("callLead").onclick = async () => {
     return;
   }
 
-  timer.textContent = "Connecting…";
+  endButton.textContent = "End call";
+  showCallPhase("Connecting…");
+  const muteButton = document.getElementById("muteCall");
   const canceled = () => finishAdminCall(lead, { attempted: false, message: "Call canceled." });
   endActiveCall = canceled;
   try {
@@ -1643,12 +1672,14 @@ document.getElementById("callLead").onclick = async () => {
       expectedPhone: lead.phone,
       onState(state) {
         if (state.phase === "ended") finishAdminCall(lead, state);
-        if (state.phase === "ringing") timer.textContent = "Ringing…";
+        if (state.phase === "ringing") showCallPhase("Ringing…");
         if (state.phase === "reconnecting") {
-          clearInterval(callInterval);
-          timer.textContent = "Reconnecting…";
+          muteButton.disabled = true;
+          showCallPhase("Reconnecting…");
         }
         if (state.phase === "connected") {
+          muteButton.hidden = false;
+          muteButton.disabled = false;
           updateLiveTimer("Live call", state.startedAt);
           if (adminCommunicationsStatus.recordings && !unmountTrainingRecording) {
             const controls = document.getElementById("trainingRecording");
@@ -1659,6 +1690,10 @@ document.getElementById("callLead").onclick = async () => {
       },
     });
     endActiveCall = voice.hangUp;
+    muteButton.onclick = () => {
+      const muted = voice.toggleMute();
+      if (typeof muted === "boolean") muteButton.setAttribute("aria-pressed", String(muted));
+    };
   } catch (error) {
     if (endActiveCall === canceled) finishAdminCall(lead, { attempted: false, message: error.message });
   }
@@ -2121,7 +2156,11 @@ document.getElementById("exportWeeklyReport").onclick = () => {
 };
 function renderVoipProvider() {
   if (!adminCommunicationsStatus) return;
-  const { voice, sms } = adminCommunicationsStatus;
+  const { voice, sms, unavailable } = adminCommunicationsStatus;
+  if (unavailable) {
+    document.getElementById("voipStatus").textContent = "Unable to check Twilio configuration. Refresh to try again.";
+    return;
+  }
   document.getElementById("voipStatus").textContent = [
     voice ? "Browser calling configured" : "Browser calling setup required",
     sms ? "Texting configured" : "Texting setup required",
