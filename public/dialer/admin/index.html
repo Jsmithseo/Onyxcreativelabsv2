@@ -264,8 +264,24 @@
         </div>
         <div class="home-grid">
           <section class="panel"><div class="panel-head"><span>Campaigns</span><span id="campaignCount">3 active</span></div><div id="campaignRows"></div></section>
-          <section class="panel" aria-labelledby="contractorReportTitle"><div class="panel-head"><span id="contractorReportTitle">Contractor activity report</span><button class="secondary" id="refreshContractorActivity">Refresh</button></div><div class="tool-body"><p id="contractorReportScope">Loading shared activity…</p></div><div id="contractorReportRows" aria-live="polite"></div></section>
-          <section class="panel" aria-labelledby="sharedCallHistoryTitle"><div class="panel-head"><span id="sharedCallHistoryTitle">BDR call history</span><span id="sharedCallHistoryCount">0 calls</span></div><div class="tool-body"><label for="sharedCallsCampaign">Call history campaign</label><select id="sharedCallsCampaign"><option value="">All campaigns</option></select><p id="sharedCallHistoryScope">All dates · All campaigns</p></div><div class="history-row" style="font-weight:700;background:var(--soft);"><span>Lead / campaign</span><span>Called by</span><span>Outcome</span><span>Logged at</span></div><div id="sharedCallHistoryRows" aria-live="polite"></div><div class="tool-body button-row"><button class="secondary" id="sharedCallsPrevious">Previous</button><span id="sharedCallHistoryPage"></span><button class="secondary" id="sharedCallsNext">Next</button></div></section>
+          <section class="panel" aria-labelledby="contractorReportTitle">
+            <div class="panel-head"><span id="contractorReportTitle">Call activity report</span><button class="secondary" id="refreshContractorActivity" type="button">Refresh</button></div>
+            <div class="tool-body"><p id="contractorReportScope">Loading shared activity…</p></div>
+            <div id="contractorReportRows" aria-live="polite"></div>
+          </section>
+          <section class="panel" aria-labelledby="sharedCallHistoryTitle">
+            <div class="panel-head"><span id="sharedCallHistoryTitle">Call history</span><span id="sharedCallHistoryCount">0 calls</span></div>
+            <div class="tool-body">
+              <div class="form-row">
+                <div class="form-field"><label for="sharedCallsCampaign">Call history campaign</label><select id="sharedCallsCampaign"><option value="">All campaigns</option></select></div>
+                <div class="form-field"><label for="sharedCallsRole">Caller type</label><select id="sharedCallsRole"><option value="">All callers</option><option value="admin">Admins</option><option value="contractor">BDRs</option></select></div>
+              </div>
+              <p id="sharedCallHistoryScope">All dates · All campaigns · All callers</p>
+            </div>
+            <div class="history-row" style="font-weight:700;background:var(--soft);"><span>Lead / campaign</span><span>Called by</span><span>Outcome</span><span>Logged at</span></div>
+            <div id="sharedCallHistoryRows" aria-live="polite"></div>
+            <div class="tool-body button-row"><button class="secondary" id="sharedCallsPrevious" type="button">Previous</button><span id="sharedCallHistoryPage"></span><button class="secondary" id="sharedCallsNext" type="button">Next</button></div>
+          </section>
           <section class="panel" id="callHistoryPanel" aria-labelledby="adminCallHistoryTitle" hidden>
             <div class="panel-head"><span id="adminCallHistoryTitle">Admin call history</span><span id="callHistoryCount">0 calls</span><button class="secondary" id="refreshAdminCalls" type="button">Refresh</button></div>
             <div id="adminCallHistoryStatus" class="history-empty" role="status"></div>
@@ -414,6 +430,6 @@
     <script src="../business-nontechnical-research.js"></script>
     <script src="../parsity-school-import-1042.js"></script>
     <script src="../parsity-school-import-17.js"></script>
-    <script src="./app.js?v=shared-call-history"></script>
+    <script src="./app.js?v=all-callers-history"></script>
   </body>
 </html>

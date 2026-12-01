@@ -237,8 +237,8 @@ let unmountTextComposer;
 let statsMode = "overall";
 const pageSize = 20;
 const getLead = (id) => leads.find((lead) => lead.id === id);
-const todayForStats = new Date();
-document.getElementById("statsDate").value = new Date(todayForStats.getTime() - todayForStats.getTimezoneOffset() * 60000).toISOString().slice(0,10);
+const pacificDate = new Intl.DateTimeFormat("en-CA", { timeZone:"America/Los_Angeles", year:"numeric", month:"2-digit", day:"2-digit" });
+document.getElementById("statsDate").value = pacificDate.format(new Date());
 
 function persistActivity() {
   const campaignData = Object.fromEntries(campaigns.map((campaign) => [campaign.id, {
@@ -667,12 +667,9 @@ function contractorReportKey() {
 function renderSharedCallHistory() {
   const { calls, total } = sharedCallHistory;
   document.getElementById("sharedCallHistoryCount").textContent = `${total} calls logged`;
-  document.getElementById("sharedCallHistoryRows").innerHTML = calls.length ? calls.map((call, index) => `<div class="history-row shared-call-row" data-shared-call="${index}" role="button" tabindex="0"><span><strong>${escapeHtml(call.lead_name)}</strong><br>${escapeHtml(call.campaign_name)}</span><span>${escapeHtml(call.actor_email)}</span><span>${escapeHtml(call.disposition || "Call logged")}</span><span>${escapeHtml(activityDate(call.created_at))}</span></div>`).join("") : '<div class="history-empty">No BDR calls logged for this campaign yet.</div>';
+  document.getElementById("sharedCallHistoryRows").innerHTML = calls.length ? calls.map((call, index) => `<div class="history-row shared-call-row" data-shared-call="${index}" role="button" tabindex="0"><span><strong>${escapeHtml(call.lead_name)}</strong><br>${escapeHtml(call.campaign_name)}</span><span>${escapeHtml(call.actor_email)}<br><small>${call.actor_role === "admin" ? "Admin" : "BDR"}</small></span><span>${escapeHtml(call.disposition || "Call logged")}</span><span>${escapeHtml(activityDate(call.created_at))}</span></div>`).join("") : '<div class="history-empty">No calls match these filters.</div>';
   document.querySelectorAll(".shared-call-row").forEach((row) => {
-    const open = () => {
-      const call = calls[Number(row.dataset.sharedCall)];
-      showCallDetails({ leadId:leads.find((lead) => lead.sharedLeadId === call.lead_id)?.id, name:call.lead_name, campaign:call.campaign_name, phone:call.phone, at:call.created_at, actorEmail:call.actor_email, disposition:call.disposition, duration:call.duration_seconds, note:call.note });
-    };
+    const open = () => showCallDetails(sharedCallEntry(calls[Number(row.dataset.sharedCall)]));
     row.onclick = open;
     row.onkeydown = (event) => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); open(); } };
   });
@@ -690,16 +687,20 @@ async function refreshContractorActivity() {
   }
   const [from, to, campaign] = key.split("|");
   const scope = campaign ? campaigns.find((item) => item.id === campaign)?.name || campaign : "All campaigns";
-  const params = new URLSearchParams({ from, to });
+  const params = new URLSearchParams({ from, to, includeAdmins:"true" });
   if (campaign) params.set("campaign", campaign);
-  const historyParams = new URLSearchParams({ contractorsOnly:"true", offset:String(sharedCallPage * sharedCallPageSize), limit:String(sharedCallPageSize) });
+  const historyParams = new URLSearchParams({ offset:String(sharedCallPage * sharedCallPageSize), limit:String(sharedCallPageSize) });
   const historyCampaign = document.getElementById("sharedCallsCampaign").value;
+  const callerRole = document.getElementById("sharedCallsRole").value;
   if (historyCampaign) historyParams.set("campaign", historyCampaign);
+  if (callerRole === "admin") historyParams.set("adminsOnly", "true");
+  if (callerRole === "contractor") historyParams.set("contractorsOnly", "true");
   const historyScope = campaigns.find((item) => item.id === historyCampaign)?.name || "All campaigns";
-  document.getElementById("sharedCallHistoryScope").textContent = `All dates · ${historyScope}`;
+  const callerScope = { admin:"Admins", contractor:"BDRs" }[callerRole] || "All callers";
+  document.getElementById("sharedCallHistoryScope").textContent = `All dates · ${historyScope} · ${callerScope}`;
   if (contractorReport?.key !== key) {
     document.getElementById("contractorReportScope").textContent = `${scope} · ${reportRangeLabel({ from, to })} · Loading…`;
-    document.getElementById("contractorReportRows").innerHTML = '<div class="history-empty">Loading contractor activity…</div>';
+    document.getElementById("contractorReportRows").innerHTML = '<div class="history-empty">Loading call activity…</div>';
   }
   const results = await Promise.allSettled([
     fetch(`/api/admin/call-report?${params}`, { cache:"no-store" }).then(async (response) => { const data = await response.json(); if (!response.ok) throw new Error(data.error); return data; }),
@@ -710,7 +711,7 @@ async function refreshContractorActivity() {
   if (results[0].status === "fulfilled") {
     contractorReport = { ...results[0].value, key };
     document.getElementById("contractorReportScope").textContent = `${scope} · ${reportRangeLabel({ from, to })} · Pacific time${document.getElementById("statsPeriod").value === "week" ? " · Monday–Sunday" : ""}`;
-    document.getElementById("contractorReportRows").innerHTML = '<div class="contractor-report-row report-head"><span>Contractor</span><span>Calls logged</span><span>Outcomes recorded</span><span>Appointments booked</span><span>Last call</span></div>' + contractorReport.contractors.map((row) => `<div class="contractor-report-row"><span><strong>${escapeHtml(row.name)}</strong><small>${escapeHtml(row.email)}</small></span><span>${row.calls}</span><span>${row.outcomes}</span><span>${row.appointments}</span><span>${row.last_call_at ? escapeHtml(activityDate(row.last_call_at)) : "—"}</span></div>`).join("");
+    document.getElementById("contractorReportRows").innerHTML = '<div class="contractor-report-row report-head"><span>Caller</span><span>Calls logged</span><span>Outcomes recorded</span><span>Appointments booked</span><span>Last call</span></div>' + contractorReport.callers.map((row) => `<div class="contractor-report-row"><span><strong>${escapeHtml(row.name)}</strong><small>${escapeHtml(row.email)}${row.includes_admin && row.name !== "Admin" ? " · Admin" : ""}</small></span><span>${row.calls}</span><span>${row.outcomes}</span><span>${row.appointments}</span><span>${row.last_call_at ? escapeHtml(activityDate(row.last_call_at)) : "—"}</span></div>`).join("");
   } else {
     contractorReport = null;
     document.getElementById("contractorReportScope").textContent = "Report unavailable. Select Refresh to retry.";
@@ -1236,7 +1237,10 @@ function showView(viewId, { updateLocation = true } = {}) {
   if (!Object.values(adminViewRoutes).includes(viewId)) viewId = "homeView";
   document.querySelectorAll(".view").forEach((view) => view.classList.toggle("active", view.id === viewId));
   document.querySelectorAll(".nav-button").forEach((button) => button.classList.toggle("active", button.dataset.view === viewId));
-  if (viewId === "homeView") closeDetail();
+  if (viewId === "homeView") {
+    closeDetail();
+    refreshContractorActivity();
+  }
   if (viewId === "contractorsView" && !editingContractorEmail) loadContractors();
   if (viewId === "boardView") loadSharedPipeline({ quiet:true });
   if (viewId === "settingsView") loadSharedPipeline({ quiet:true });
@@ -1271,7 +1275,6 @@ function updateMetrics(campaignId) {
   const campaign = campaigns.find((item) => item.id === campaignId);
   let range;
   try { range = currentReportRange(); } catch { return; }
-  const pacificDate = new Intl.DateTimeFormat("en-CA", { timeZone:"America/Los_Angeles", year:"numeric", month:"2-digit", day:"2-digit" });
   const matchesDate = (value) => {
     if (!value || Number.isNaN(new Date(value).valueOf())) return false;
     const day = pacificDate.format(new Date(value));
@@ -1284,9 +1287,10 @@ function updateMetrics(campaignId) {
   const dailyFollowups = leads.filter((lead) => matchesDate(lead.followAt) && (statsMode === "overall" || lead.campaign === campaign.id));
   const connected = dailyCalls.filter((entry) => ["Connected — qualified", "Connected — follow up"].includes(entry.disposition)).length;
   const talkSeconds = dailyCalls.reduce((total, entry) => total + Number(entry.duration || 0), 0);
-  const shared = contractorReport?.key === contractorReportKey() ? contractorReport.totals : { calls:0, connected:0, talk_seconds:0 };
-  const totalCalls = dailyCalls.length + shared.calls;
-  const stats = { calls:totalCalls, talk:formatTalkTime(talkSeconds + shared.talk_seconds), appointments:dailyAppointments.length, deals:dailyDeals.length, followups:dailyFollowups.length, connect:totalCalls ? `${Math.round(((connected + shared.connected) / totalCalls) * 100)}%` : "0%" };
+  const shared = contractorReport?.key === contractorReportKey() ? contractorReport.totals : null;
+  const totalCalls = shared?.calls ?? dailyCalls.length;
+  const totalConnected = shared?.connected ?? connected;
+  const stats = { calls:totalCalls, talk:formatTalkTime(shared?.talk_seconds ?? talkSeconds), appointments:dailyAppointments.length, deals:dailyDeals.length, followups:dailyFollowups.length, connect:totalCalls ? `${Math.round((totalConnected / totalCalls) * 100)}%` : "0%" };
   const dateLabel = reportRangeLabel(range);
   document.getElementById("campaignStatsTitle").textContent = `${statsMode === "overall" ? "All campaigns" : campaign.name} · ${dateLabel}`;
   document.getElementById("metricCalls").textContent = stats.calls;
@@ -1306,10 +1310,11 @@ function goalProgress(value, goal) {
 function renderGoals() {
   const campaign = campaigns.find((item) => item.id === document.getElementById("campaignSelect").value) || campaigns[0];
   const today = new Date().toDateString();
+  const todayPacific = pacificDate.format(new Date());
   let reportKey;
   try { reportKey = contractorReportKey(); } catch {}
-  const sharedCallsToday = contractorReport?.key === reportKey && statsMode === "campaign" && contractorReport.from === contractorReport.to && new Date(`${contractorReport.from}T12:00:00`).toDateString() === today ? contractorReport.totals.calls : 0;
-  const callsToday = sharedCallsToday + callLog.filter((entry) => entry.campaign === campaign.name && new Date(entry.at).getTime() >= statsResetAt && new Date(entry.at).toDateString() === today).length;
+  const sharedCallsToday = contractorReport && contractorReport.key === reportKey && statsMode === "campaign" && contractorReport.from === todayPacific && contractorReport.to === todayPacific ? contractorReport.totals.calls : null;
+  const callsToday = sharedCallsToday ?? callLog.filter((entry) => entry.campaign === campaign.name && new Date(entry.at).getTime() >= statsResetAt && pacificDate.format(new Date(entry.at)) === todayPacific).length;
   const appointmentsToday = [...appointments, ...sharedAppointments].filter((entry) => entry.campaign === campaign.name && entry.createdAt && new Date(entry.createdAt).toDateString() === today).length;
   const callGoal = (goals.callGoals || {})[campaign.id] ?? 120;
   const appointmentGoal = (goals.appointmentGoals || {})[campaign.id] ?? 0;
@@ -1720,6 +1725,7 @@ async function finishAdminCall(lead, { durationSeconds, attempted, message, gran
     persistActivity();
     if (selectedIndex === lead.id) renderLeadHistory(lead);
     if (!document.getElementById("callHistoryPanel").hidden) refreshAdminCallHistory();
+    refreshContractorActivity();
     loadSharedPipeline({ quiet:true });
   }).catch((error) => {
     entry.syncState = "failed";
@@ -1975,6 +1981,7 @@ document.getElementById("saveLead").onclick = async () => {
     persistActivity();
     await loadSharedPipeline({ quiet:true });
     if (!document.getElementById("callHistoryPanel").hidden) refreshAdminCallHistory();
+    refreshContractorActivity();
   } catch (error) {
     notify(`${error.message || "Unable to sync lead"} · keep this lead open and retry`);
     return;
@@ -2046,6 +2053,7 @@ document.getElementById("showOverallStats").onclick = () => { statsMode = "overa
 document.getElementById("statsDate").onchange = () => { updateMetrics(document.getElementById("campaignSelect").value); refreshContractorActivity(); };
 document.getElementById("statsPeriod").onchange = () => { updateMetrics(document.getElementById("campaignSelect").value); refreshContractorActivity(); };
 document.getElementById("sharedCallsCampaign").onchange = () => { sharedCallPage = 0; refreshContractorActivity(); };
+document.getElementById("sharedCallsRole").onchange = () => { sharedCallPage = 0; refreshContractorActivity(); };
 document.getElementById("refreshContractorActivity").onclick = () => refreshContractorActivity();
 document.getElementById("sharedCallsPrevious").onclick = () => { sharedCallPage = Math.max(0, sharedCallPage - 1); refreshContractorActivity(); };
 document.getElementById("sharedCallsNext").onclick = () => { sharedCallPage++; refreshContractorActivity(); };
@@ -2124,6 +2132,7 @@ async function setDoNotCall(blocked) {
     persistActivity();
     if (selectedIndex === lead.id) renderLeadHistory(lead);
     if (!document.getElementById("callHistoryPanel").hidden) refreshAdminCallHistory();
+    refreshContractorActivity();
     await loadSharedPipeline({ quiet:true });
     notify(lead.dnc ? "Lead marked Do Not Call" : "Lead restored to Open");
   } catch (error) {
@@ -2435,7 +2444,7 @@ showView(viewFromLocation(), { updateLocation:false });
 setInterval(renderRows, 60000);
 import('/dialer/backgroundPolling.mjs').then(({ createBackgroundPoller }) => {
   createBackgroundPoller(() => loadSharedPipeline({ quiet:true }), { intervalMs:120000 });
-  createBackgroundPoller(refreshContractorActivity, { intervalMs:60000 });
+  createBackgroundPoller(() => document.getElementById("homeView").classList.contains("active") ? refreshContractorActivity() : true, { intervalMs:15000, retryMs:30000 });
   createBackgroundPoller(async () => {
     const lead = getLead(selectedIndex);
     const results = await Promise.all([
@@ -2445,7 +2454,6 @@ import('/dialer/backgroundPolling.mjs').then(({ createBackgroundPoller }) => {
     return results.every(Boolean);
   }, { intervalMs:15000, retryMs:30000 });
 }).catch((error) => console.warn('Automatic refresh is unavailable; use Refresh.', error.message));
-refreshContractorActivity();
 // Shared operations are now the durable source of truth. Do not re-import the
 // browser's legacy sample queue on every load: real leads are added through the
 // explicit CSV import flow above, while existing shared records stay intact.

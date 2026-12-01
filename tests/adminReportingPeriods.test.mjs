@@ -36,7 +36,7 @@ test('weekly/monthly report requests keep call history on its explicit campaign 
     statsMode:'campaign', campaigns:[{id:'school',name:'School'},{id:'bay',name:'Bay Area'}],
     contractorActivityRequest:0, contractorReport:null, sharedCallPage:0, sharedCallPageSize:20,
     renderSharedCallHistory() {}, updateMetrics() {}, renderGoals() {},
-    fetch:async (url) => { urls.push(new URL(url,'https://test.example')); return { ok:true, json:async () => url.includes('call-report') ? { contractors:[], totals:{} } : {calls:[],total:0} }; },
+    fetch:async (url) => { urls.push(new URL(url,'https://test.example')); return { ok:true, json:async () => url.includes('call-report') ? { callers:[], totals:{} } : {calls:[],total:0} }; },
   };
   const refresh = source.slice(source.indexOf('async function refreshContractorActivity('), source.indexOf('let selectedSharedLeadId'));
   vm.runInNewContext(`${helpers}\n${refresh}\nthis.refresh = refreshContractorActivity;`, context);
@@ -44,11 +44,20 @@ test('weekly/monthly report requests keep call history on its explicit campaign 
   assert.equal(urls[0].searchParams.get('from'),'2026-11-02');
   assert.equal(urls[0].searchParams.get('to'),'2026-11-08');
   assert.equal(urls[0].searchParams.get('campaign'),'school');
-  assert.equal(urls[1].searchParams.has('campaign'),false,'selected stats campaign must not silently hide other BDR calls');
+  assert.equal(urls[0].searchParams.get('includeAdmins'),'true');
+  assert.equal(urls[1].searchParams.has('campaign'),false,'selected stats campaign must not silently hide other calls');
+  assert.equal(urls[1].searchParams.has('contractorsOnly'),false);
+  assert.equal(urls[1].searchParams.has('adminsOnly'),false);
   control('statsPeriod').value = 'month';
   control('sharedCallsCampaign').value = 'bay';
+  control('sharedCallsRole').value = 'contractor';
   await context.refresh();
   assert.equal(urls[2].searchParams.get('from'),'2026-11-01');
   assert.equal(urls[2].searchParams.get('to'),'2026-11-30');
   assert.equal(urls[3].searchParams.get('campaign'),'bay');
+  assert.equal(urls[3].searchParams.get('contractorsOnly'),'true');
+  control('sharedCallsRole').value = 'admin';
+  await context.refresh();
+  assert.equal(urls[5].searchParams.get('adminsOnly'),'true');
+  assert.equal(urls[5].searchParams.has('contractorsOnly'),false);
 });

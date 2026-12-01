@@ -101,6 +101,13 @@ test('manual calls persist, leave the queue, and feed BDR history and the Admin 
     assert.equal(adminHistory.calls[0].note, 'Asked for the pricing sheet');
     assert.equal(adminHistory.calls[0].disposition, 'Connected — follow up');
     assert.equal(adminHistory.calls[0].duration_seconds, 42);
+    const allCallersReport = await store.getContractorCallReport({ campaignIds:['test'], from:today, to:today, includeAdmins:true });
+    const adminCaller = allCallersReport.callers.find((row) => row.email === 'admin@example.com');
+    assert.equal(adminCaller.calls, 1);
+    assert.equal(adminCaller.includes_admin, true);
+    assert.ok(adminCaller.last_call_at);
+    assert.equal(allCallersReport.callers.find((row) => row.email === 'jeremy@example.com').calls, 1);
+    assert.equal(allCallersReport.totals.calls, 2);
 
     const blocked = await store.recordLeadActivity({ leadId:'b', actorEmail:'jeremy@example.com', actorRole:'contractor', activityType:'call', disposition:'Do Not Call', scheduledFor:due, nextStage:'Contacted' });
     assert.equal(blocked.lead.stage, 'Do Not Call');

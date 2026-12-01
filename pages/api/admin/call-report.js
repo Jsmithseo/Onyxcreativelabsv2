@@ -22,7 +22,9 @@ export default async function callReport(req, res) {
     const available = allowedCampaignIds(principal, await listCampaigns());
     const campaign = String(req.query.campaign || '');
     if (campaign && !available.includes(campaign)) return res.status(403).json({ error:'Campaign access is required.' });
-    return res.status(200).json(await getContractorCallReport({ campaignIds:campaign ? [campaign] : available, from, to }));
+    return res.status(200).json(await getContractorCallReport({
+      campaignIds:campaign ? [campaign] : available, from, to, includeAdmins:req.query.includeAdmins === 'true',
+    }));
   } catch (error) {
     console.error('Unable to load contractor call report', error.message);
     return res.status(503).json({ error:'Contractor report is temporarily unavailable.' });
