@@ -1623,6 +1623,7 @@ document.addEventListener("keydown", (event) => { if (event.key === "Escape" && 
 const manualCallDialog = document.getElementById("manualCallDialog");
 const manualCallForm = document.getElementById("manualCallForm");
 const manualCallPhone = document.getElementById("manualCallPhone");
+const manualDialPad = document.getElementById("manualDialPad");
 const manualCallCampaign = document.getElementById("manualCallCampaign");
 const manualCallStatus = document.getElementById("manualCallStatus");
 const startManualCall = document.getElementById("startManualCall");
@@ -1650,6 +1651,24 @@ cancelManualCall.onclick = () => manualCallDialog.close();
 manualCallDialog.oncancel = (event) => {
   if (startManualCall.disabled) event.preventDefault();
 };
+manualDialPad.onclick = (event) => {
+  const key = event.target.closest("[data-dial-key]")?.dataset.dialKey;
+  if (!key || manualDialPad.disabled) return;
+
+  const { value, selectionStart, selectionEnd, maxLength } = manualCallPhone;
+  if (key === "delete") {
+    const start = selectionStart === selectionEnd ? Math.max(0, selectionStart - 1) : selectionStart;
+    manualCallPhone.setRangeText("", start, selectionEnd, "end");
+  } else if (key === "+") {
+    if (!value.startsWith("+") && value.length < maxLength) {
+      manualCallPhone.value = "+" + value;
+      manualCallPhone.setSelectionRange(selectionStart + 1, selectionEnd + 1);
+    }
+  } else if (value.length - (selectionEnd - selectionStart) < maxLength) {
+    manualCallPhone.setRangeText(key, selectionStart, selectionEnd, "end");
+  }
+  manualCallStatus.textContent = "";
+};
 manualCallForm.onsubmit = async (event) => {
   event.preventDefault();
   if (startManualCall.disabled || activeCallLeadId !== null) return;
@@ -1657,7 +1676,7 @@ manualCallForm.onsubmit = async (event) => {
   const phone = manualCallPhone.value.trim();
   const campaignId = manualCallCampaign.value;
   startManualCall.disabled = cancelManualCall.disabled = true;
-  manualCallPhone.disabled = manualCallCampaign.disabled = true;
+  manualCallPhone.disabled = manualCallCampaign.disabled = manualDialPad.disabled = true;
   manualCallStatus.textContent = "Preparing call…";
   try {
     const response = await fetch("/api/operations/twilio/manual-lead", {
@@ -1685,7 +1704,7 @@ manualCallForm.onsubmit = async (event) => {
     manualCallStatus.textContent = error.name === "TimeoutError" ? "Preparing the call timed out. Try again." : error.message;
   } finally {
     startManualCall.disabled = cancelManualCall.disabled = false;
-    manualCallPhone.disabled = manualCallCampaign.disabled = false;
+    manualCallPhone.disabled = manualCallCampaign.disabled = manualDialPad.disabled = false;
   }
 };
 
