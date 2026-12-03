@@ -233,6 +233,12 @@
       .contractor-report-row{display:grid;grid-template-columns:1.4fr .65fr .8fr .85fr 1fr;border-top:1px solid var(--line);font-size:13px}
       .contractor-report-row>span{min-width:0;padding:12px 14px;overflow-wrap:anywhere;display:flex;flex-direction:column;justify-content:center;gap:3px}.contractor-report-row small{color:var(--muted);font-size:11px}.report-head{font-size:12px;font-weight:600;color:var(--muted);background:var(--soft)}.shared-call-row{cursor:pointer}.shared-call-row:hover{background:var(--soft)}.shared-call-row>span{overflow-wrap:anywhere}.shared-call-row:focus-visible{outline:2px solid #1b7348;outline-offset:-2px}
       @media(max-width:700px){.contractor-report-row{grid-template-columns:1.2fr .55fr .65fr .75fr 1fr;font-size:11px}.contractor-report-row>span{padding:10px 6px}.contractor-report-row small{font-size:10px}}
+      .manual-call-dialog { width:min(400px,calc(100vw - 32px)); border:1px solid var(--line); border-radius:10px; padding:22px; color:var(--ink); }
+      .manual-call-dialog::backdrop { background:rgba(23,23,23,.28); }
+      .manual-call-dialog h2 { margin:0 0 14px; font-size:19px; }
+      .manual-call-dialog .form-field { margin-bottom:12px; }
+      .manual-call-dialog p { color:var(--muted); font-size:13px; }
+      #manualCallStatus:empty { display:none; }
     </style>
     <link rel="stylesheet" href="../communications.css">
 </head>
@@ -240,7 +246,7 @@
     <header><div class="header-left"><div class="brand"><img class="logo" src="../onyx-creative-labs-logo.webp" alt="Onyx Creative Labs" width="150" height="36"></div><nav><button class="nav-button active" data-view="homeView">Operations</button><button class="nav-button" data-view="contractorsView">Contractors</button><button class="nav-button" data-view="boardView">Pipeline</button><button class="nav-button" data-view="leadsView">Leads</button><button class="nav-button" data-view="settingsView">Configuration</button></nav></div><a class="workspace-switch" href="/bdr">Contractor login</a></header>
     <main>
       <section class="view active" id="homeView">
-        <div class="page-head"><h1>Business development dashboard</h1><span class="count">Admin workspace</span></div>
+        <div class="page-head"><h1>Business development dashboard</h1><button class="primary" type="button" data-manual-call>Manual call</button></div>
         <div class="home-controls">
           <div class="control-box"><label for="campaignSelect">Campaign</label><div class="campaign-control"><select id="campaignSelect"><option value="school">Parsity School</option><option value="warm-parsity-school">Warm Parsity School Leads</option><option value="business">Parsity Business</option><option value="reviews">Onyx Reviews</option><option value="quantum-bom">Quantum Bom</option></select><button class="primary" id="openCampaign">Open campaign</button></div></div>
           <section class="timezone-map" aria-label="United States calling time zones">
@@ -324,7 +330,7 @@
         <section class="panel shared-lead-detail" id="sharedLeadDetail" hidden><div class="panel-head"><span id="sharedLeadTitle">Lead details</span><button class="secondary" id="closeSharedLead" type="button">Close</button></div><div class="tool-body"><div id="sharedLeadSummary" class="shared-lead-summary"></div><form class="commission-form" id="sharedAssignmentForm"><label>Assign contractor<select id="sharedAssignee" required></select></label><label>Campaign<select id="sharedAssignmentCampaign" required></select></label><button class="secondary" type="submit">Save assignment</button></form><p class="saved" id="sharedAssignmentStatus" aria-live="polite"></p><form class="commission-form" id="sharedDealForm"><label>Deal status<select id="sharedDealStatus"><option value="open">Open</option><option value="won">Won</option><option value="lost">Lost</option></select></label><label>Potential commission<input id="sharedDealCommission" type="number" min="0" step="0.01" inputmode="decimal" placeholder="0.00" /></label><button class="primary" type="submit">Save deal</button></form><div class="section"><div class="section-head"><h3>Shared activity</h3><span class="saved" id="sharedLeadActivityCount"></span></div><div id="sharedLeadActivities" class="shared-activity-list"></div></div></div></section>
       </section>
       <section class="view" id="leadsView">
-      <div class="page-head"><h1>Call queue</h1><span class="count" id="queueSummary"></span><a class="workspace-switch" href="/admin/website-inquiries" target="_top">Website inquiries</a></div>
+      <div class="page-head"><h1>Call queue</h1><span class="count" id="queueSummary"></span><div class="button-row"><a class="workspace-switch" href="/admin/website-inquiries" target="_top">Website inquiries</a><button class="primary" type="button" data-manual-call>Manual call</button></div></div>
       <div class="workspace">
         <section class="table-pane" aria-label="Lead spreadsheet">
           <div class="table-title" id="currentCampaignTitle">Parsity School · prioritized leads</div>
@@ -395,6 +401,16 @@
         <div class="settings-layout"><section class="panel"><div class="panel-head"><span>Campaign goals</span><span>Daily targets</span></div><div class="tool-body"><p>Choose a campaign, then save its daily call and appointment targets plus the admin-reported close ratio.</p><label for="settingsGoalCampaign">Campaign</label><select id="settingsGoalCampaign"><option value="school">Parsity School</option><option value="warm-parsity-school">Warm Parsity School Leads</option><option value="business">Parsity Business</option><option value="reviews">Onyx Reviews</option><option value="quantum-bom">Quantum Bom</option></select></div><div class="goals-form"><label>Daily calls<input id="callGoalInput" type="number" min="0" step="1" /></label><label>Daily appointments<input id="appointmentGoalInput" type="number" min="0" step="1" /></label><label>Admin close ratio %<input id="closeGoalInput" type="number" min="0" max="100" step="1" /></label><button class="secondary" id="saveGoals">Save goals</button></div></section><section class="panel"><div class="panel-head"><span>Commission defaults</span><span>Visible to assigned BDRs</span></div><div class="tool-body"><p>Set the potential commission used by default for new leads in a campaign. You can override it on any individual deal from the shared pipeline.</p></div><form class="commission-form" id="campaignCommissionForm"><label>Campaign<select id="commissionCampaign"><option value="school">Parsity School</option><option value="warm-parsity-school">Warm Parsity School Leads</option><option value="business">Parsity Business</option><option value="reviews">Onyx Reviews</option><option value="quantum-bom">Quantum Bom</option></select></label><label>Potential commission<input id="campaignCommission" type="number" min="0" step="0.01" inputmode="decimal" placeholder="0.00" /></label><button class="secondary" type="submit">Save default</button></form></section><section class="panel" id="miningProfilePanel" hidden><div class="panel-head"><span>Lead-mining focus</span><span id="miningProfileCampaign"></span></div><div class="tool-body" id="miningProfileBody"></div></section><section class="panel"><div class="panel-head"><span>Twilio</span></div><div class="tool-body"><p id="voipStatus" role="status">Checking calling and texting configuration…</p><a href="/admin/recordings" target="_top">Training recordings</a></div></section><section class="panel"><div class="panel-head"><span>Celebration clip</span><span>Plays when a deal is won</span></div><div class="tool-body"><p>Upload a song clip up to 20 seconds. It is saved only in this browser and plays when a lead is moved to Won.</p><div class="celebration-actions"><label class="secondary" style="display:inline-flex;align-items:center;cursor:pointer;">Add clip<input id="celebrationClip" type="file" accept="audio/*" /></label><button class="secondary" id="previewCelebration" disabled>Preview</button><button class="secondary" id="removeCelebration" disabled>Remove</button></div><div class="celebration-status" id="celebrationStatus">No celebration clip added</div></div></section></div>
       </section>
     </main>
+    <dialog class="manual-call-dialog" id="manualCallDialog" aria-labelledby="manualCallTitle">
+      <h2 id="manualCallTitle">Manual call</h2>
+      <form id="manualCallForm">
+        <div class="form-field"><label for="manualCallPhone">Phone number</label><input id="manualCallPhone" type="tel" maxlength="32" autocomplete="off" required autofocus /></div>
+        <div class="form-field"><label for="manualCallCampaign">Campaign</label><select id="manualCallCampaign" required></select></div>
+        <p>New numbers are saved in the selected campaign so the call can be logged.</p>
+        <p id="manualCallStatus" role="status"></p>
+        <div class="button-row"><button class="primary" id="startManualCall" type="submit">Call with Twilio</button><button class="secondary" id="cancelManualCall" type="button">Cancel</button></div>
+      </form>
+    </dialog>
     <div class="calendly-modal" id="calendlyModal" role="dialog" aria-modal="true" aria-labelledby="calendlyTitle" aria-hidden="true">
       <section class="calendly-card"><div class="calendly-card-head"><div><h2 id="calendlyTitle">Book appointment</h2><p id="calendlyTimezone"></p><div class="calendly-time-context" aria-live="polite"><div><span>Prospect’s local time</span><strong id="prospectLocalTime">—</strong></div><div><span>Your local time</span><strong id="repLocalTime">—</strong></div></div></div><button id="closeCalendly" aria-label="Close appointment scheduler">×</button></div><div id="calendlyInline"></div></section>
     </div>
@@ -430,6 +446,6 @@
     <script src="../business-nontechnical-research.js"></script>
     <script src="../parsity-school-import-1042.js"></script>
     <script src="../parsity-school-import-17.js"></script>
-    <script src="./app.js?v=all-callers-history"></script>
+    <script src="./app.js?v=manual-call"></script>
   </body>
 </html>

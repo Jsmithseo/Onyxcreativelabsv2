@@ -48,6 +48,7 @@ async function loadHandler(name) {
   const source = await readFile(here(`../pages/api/operations/twilio/${name}.js`), 'utf8');
   const module = await import(moduleUrl(replaceImports(source, {
     twilio: twilioUrl,
+    '../../../../lib/operationsStore': operationsStore,
     '../../../../lib/twilioCommunications': communications,
     '../../../../lib/twilioCommunicationsStore': communicationsStore,
     '../../../../lib/twilioRecordingsStore': recordingsStore,
@@ -107,6 +108,7 @@ test('Twilio routes enforce call access, preserve SMS history and record trainin
     const admin = { role: 'admin', email: 'admin@example.test' };
     const recipient = '+12025550100';
     const sendVoiceSession = await loadHandler('voice-session');
+    const manualLead = await loadHandler('manual-lead');
     const voice = await loadHandler('voice');
     const sms = await loadHandler('texts');
     const smsStatus = await loadHandler('sms-status');
@@ -119,6 +121,19 @@ test('Twilio routes enforce call access, preserve SMS history and record trainin
     assert.equal((await run(sendVoiceSession, { testPrincipal: contractor, body: { leadId: 'private' } })).code, 404);
     assert.equal((await run(sendVoiceSession, { testPrincipal: admin, body: { leadId: 'dnc' } })).code, 409);
     assert.equal((await run(sendVoiceSession, { testPrincipal: admin, body: { leadId: 'lead', expectedPhone: '+12025550104' } })).code, 409);
+
+    const manual = (phone, campaignId = 'reviews', testPrincipal = admin) =>
+      run(manualLead, { testPrincipal, body: { phone, campaignId } });
+    assert.equal((await manual('123', 'reviews')).code, 422);
+    assert.equal((await manual(recipient, 'reviews', contractor)).code, 403);
+    assert.equal((await manual(recipient, 'missing')).code, 404);
+    assert.equal((await manual('+1 (202) 555-0102', 'private')).code, 409);
+    assert.equal((await manual(recipient)).data.lead.id, 'lead');
+    const newPhone = '+12025550105';
+    const [prepared, repeated] = await Promise.all([manual(newPhone), manual('202.555.0105')]);
+    assert.equal(prepared.code, 200);
+    assert.equal(prepared.data.lead.phone, newPhone);
+    assert.equal(repeated.data.lead.id, prepared.data.lead.id);
 
     function signed(body, path) {
       return { 'x-twilio-signature': twilio.getExpectedTwilioSignature(
@@ -144,6 +159,21 @@ test('Twilio routes enforce call access, preserve SMS history and record trainin
     const replay = { ...call, CallSid: sid('CA', '6') };
     assert.equal((await run(voice, { body: replay, headers: signed(replay, 'voice') })).code, 403);
     assert.equal((await run(voice, { body: call, headers: signed(call, 'voice') })).code, 200);
+
+    const manualSession = await run(sendVoiceSession, {
+      testPrincipal: admin, body: { leadId: prepared.data.lead.id, expectedPhone: newPhone },
+    });
+    assert.equal(manualSession.code, 200);
+    const manualClaims = JSON.parse(Buffer.from(manualSession.data.token.split('.')[1], 'base64url'));
+    const manualCall = { ...call, From: `client:${manualClaims.grants.identity}`, CallSid: sid('CA', '8'),
+      GrantId: manualSession.data.grantId };
+    const manualRoute = await run(voice, { body: manualCall, headers: signed(manualCall, 'voice') });
+    assert.equal(manualRoute.code, 200);
+    assert.match(manualRoute.data, /<Number>\+12025550105<\/Number>/);
+    const logged = await store.recordLeadActivity({ leadId: prepared.data.lead.id, actorEmail: admin.email,
+      actorRole: 'admin', activityType: 'call', durationSeconds: 23 });
+    assert.equal(logged.activity.campaign_id, 'reviews');
+    assert.equal(logged.activity.duration_seconds, 23);
 
     const messageSid = sid('SM', '7');
     let submissions = 0;

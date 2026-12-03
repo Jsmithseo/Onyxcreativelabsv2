@@ -782,23 +782,13 @@ function mergeSharedCampaigns() {
       lead = { id:nextId++, attempts:0, called:false, lastContact:"" };
       leads.push(lead);
     }
-    Object.assign(lead, {
-      sharedLeadId:shared.id, sharedName:shared.name, sharedNotes:shared.notes || "",
-      name:shared.name, campaign:shared.campaign_id, company:shared.company || "—", title:shared.title || "—",
-      phone:shared.phone || "—", email:shared.email || "—", linkedin:shared.linkedin_url || "",
-      location:shared.location || "—", zone:shared.time_zone || "—", source:shared.source || "Shared import",
-      stage:shared.stage, disposition:shared.disposition || "", notes:shared.notes || "",
-      industry:String(shared.notes || "").match(/^Industry:\s*(.+)$/im)?.[1]?.trim() || "",
-      followAt:shared.next_follow_up_at ? new Date(shared.next_follow_up_at).getTime() : null,
-      dnc:shared.stage === "Do Not Call", assignedTo:shared.follow_up_owner_email || null,
-      ...(shared.last_call_at ? { called:true, lastContact:new Date(shared.last_call_at).getTime(), attempts:Number(shared.call_count || 1), lastCalledBy:shared.last_called_by } : {}),
-    });
+    applySharedLead(lead, shared);
     bySharedId.set(shared.id,lead);
   }
   if (sharedWorkspace.adminMasterSynced) {
     const serverIds = new Set(sharedWorkspace.leads.map((lead) => lead.id));
     for (let index = leads.length - 1; index >= 0; index--) {
-      if (!serverIds.has(leads[index].sharedLeadId)) leads.splice(index, 1);
+      if (leads[index].id !== activeCallLeadId && !serverIds.has(leads[index].sharedLeadId)) leads.splice(index, 1);
     }
     const serverCampaigns = new Set(sharedWorkspace.campaigns.map((campaign) => campaign.id));
     for (let index = campaigns.length - 1; index >= 0; index--) {
@@ -809,6 +799,20 @@ function mergeSharedCampaigns() {
   renderCampaigns();
   renderRows();
   if (addedCampaign) renderContractors();
+}
+
+function applySharedLead(lead, shared) {
+  Object.assign(lead, {
+    sharedLeadId:shared.id, sharedName:shared.name, sharedNotes:shared.notes || "",
+    name:shared.name, campaign:shared.campaign_id, company:shared.company || "—", title:shared.title || "—",
+    phone:shared.phone || "—", email:shared.email || "—", linkedin:shared.linkedin_url || "",
+    location:shared.location || "—", zone:shared.time_zone || "—", source:shared.source || "Shared import",
+    stage:shared.stage, disposition:shared.disposition || "", notes:shared.notes || "",
+    industry:String(shared.notes || "").match(/^Industry:\s*(.+)$/im)?.[1]?.trim() || "",
+    followAt:shared.next_follow_up_at ? new Date(shared.next_follow_up_at).getTime() : null,
+    dnc:shared.stage === "Do Not Call", assignedTo:shared.follow_up_owner_email || null,
+    ...(shared.last_call_at ? { called:true, lastContact:new Date(shared.last_call_at).getTime(), attempts:Number(shared.call_count || 1), lastCalledBy:shared.last_called_by } : {}),
+  });
 }
 const sharedPipelineColumns = [
   ["appointments", "Booked appointments"],
@@ -1540,7 +1544,8 @@ function selectLead(index) {
   document.getElementById("detailNameInput").hidden = true;
   document.getElementById("detailName").hidden = false;
   document.getElementById("editContactName").textContent = "Edit name";
-  document.getElementById("detailRole").textContent = lead.title === "—" && lead.company === "—" ? "Parsity School lead" : `${lead.title} · ${lead.company}`;
+  document.getElementById("detailRole").textContent = lead.source === "Manual call" ? lead.source
+    : lead.title === "—" && lead.company === "—" ? "Parsity School lead" : `${lead.title} · ${lead.company}`;
   document.getElementById("detailCompany").textContent = lead.company;
   document.getElementById("detailIndustry").value = lead.industry || "";
   document.getElementById("detailTitle").textContent = lead.title;
@@ -1613,7 +1618,77 @@ document.getElementById("editContactName").onclick = () => {
 document.getElementById("detailNameInput").onkeydown = (event) => {
   if (event.key === "Enter") { event.preventDefault(); document.getElementById("editContactName").click(); }
 };
-document.addEventListener("keydown", (event) => { if (event.key === "Escape" && !document.querySelector(".onyx-text-dialog[open]")) { closeDetail(); if (typeof closeCalendlyScheduler === "function") closeCalendlyScheduler(); if (typeof closeCallDetails === "function") closeCallDetails(); } });
+document.addEventListener("keydown", (event) => { if (event.key === "Escape" && !document.querySelector(".onyx-text-dialog[open], #manualCallDialog[open]")) { closeDetail(); if (typeof closeCalendlyScheduler === "function") closeCalendlyScheduler(); if (typeof closeCallDetails === "function") closeCallDetails(); } });
+
+const manualCallDialog = document.getElementById("manualCallDialog");
+const manualCallForm = document.getElementById("manualCallForm");
+const manualCallPhone = document.getElementById("manualCallPhone");
+const manualCallCampaign = document.getElementById("manualCallCampaign");
+const manualCallStatus = document.getElementById("manualCallStatus");
+const startManualCall = document.getElementById("startManualCall");
+const cancelManualCall = document.getElementById("cancelManualCall");
+
+document.querySelectorAll("[data-manual-call]").forEach((button) => {
+  button.onclick = () => {
+    if (activeCallLeadId !== null) return notify("End the current call before starting another");
+    if (!adminCommunicationsStatus?.voice) {
+      return notify(adminCommunicationsStatus ? "Twilio calling is unavailable" : "Checking browser calling…");
+    }
+    const available = sharedWorkspace.campaigns.length
+      ? sharedWorkspace.campaigns.filter((campaign) => campaign.is_active)
+      : campaigns.filter((campaign) => campaign.status === "Active");
+    if (!available.length) return notify("Manual calling requires an active campaign");
+    const preferred = document.getElementById("campaignSelect").value;
+    manualCallPhone.value = "";
+    manualCallCampaign.replaceChildren(...available.map((campaign) => new Option(campaign.name, campaign.id)));
+    if (available.some((campaign) => campaign.id === preferred)) manualCallCampaign.value = preferred;
+    manualCallStatus.textContent = "";
+    manualCallDialog.showModal();
+  };
+});
+cancelManualCall.onclick = () => manualCallDialog.close();
+manualCallDialog.oncancel = (event) => {
+  if (startManualCall.disabled) event.preventDefault();
+};
+manualCallForm.onsubmit = async (event) => {
+  event.preventDefault();
+  if (startManualCall.disabled || activeCallLeadId !== null) return;
+
+  const phone = manualCallPhone.value.trim();
+  const campaignId = manualCallCampaign.value;
+  startManualCall.disabled = cancelManualCall.disabled = true;
+  manualCallPhone.disabled = manualCallCampaign.disabled = true;
+  manualCallStatus.textContent = "Preparing call…";
+  try {
+    const response = await fetch("/api/operations/twilio/manual-lead", {
+      method:"POST", headers:{ "Content-Type":"application/json" },
+      body:JSON.stringify({ phone, campaignId }), signal:AbortSignal.timeout(12000),
+    });
+    const payload = await response.json();
+    if (!response.ok) throw new Error(payload.error || "Unable to prepare the call");
+
+    const shared = payload.lead;
+    let lead = leads.find((item) => item.sharedLeadId === shared.id);
+    if (!lead) {
+      const id = leads.reduce((highest, item) => Math.max(highest, Number(item.id) || 0), -1) + 1;
+      lead = { id, attempts:0, called:false, lastContact:"" };
+      leads.push(lead);
+    }
+    applySharedLead(lead, shared);
+    manualCallDialog.close();
+    if (activeCampaign !== lead.campaign) openCampaign(lead.campaign);
+    else showView("leadsView");
+    selectLead(lead.id);
+    document.getElementById("callLead").click();
+    document.getElementById("endCall").focus();
+  } catch (error) {
+    manualCallStatus.textContent = error.name === "TimeoutError" ? "Preparing the call timed out. Try again." : error.message;
+  } finally {
+    startManualCall.disabled = cancelManualCall.disabled = false;
+    manualCallPhone.disabled = manualCallCampaign.disabled = false;
+  }
+};
+
 async function resolveContactLeadId(lead) {
   if (lead.sharedLeadId) return lead.sharedLeadId;
   const resolved = await recordSharedAdminActivity(lead);
